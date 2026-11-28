@@ -480,6 +480,11 @@ class LockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (RemoteControl.isPaused(this)) {   // Normal TV: no lock screen, never start lock task
+            RemoteControl.leave(this)
+            finish()
+            return
+        }
         
         // Dismiss immediately only when there is a confirmed live session AND no pending reset is required.
         if ((KioskService.activeDeviceStatus == "ACTIVE" || KioskService.activeDeviceStatus == "OVERTIME")
@@ -1223,7 +1228,7 @@ class LockActivity : ComponentActivity() {
         if (RemoteControl.isPaused(this)) {   // the owner paused PSBill: let go of the TV
             isLockActivityVisible = false
             try { stopLockTask() } catch (_: Exception) {}
-            RemoteControl.openPausedPage(this)
+            RemoteControl.leave(this)
             finish()
             return
         }

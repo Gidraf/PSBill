@@ -1778,9 +1778,17 @@ class KioskService : Service() {
                             // Owner paused / is removing PSBill (RemoteControl): leave the screen alone
                             if (RemoteControl.onSync(this@KioskService, data, deviceId, apiBaseUrl(serverDomain),
                                     token, fingerprint)) {
+                                pausedSeen = true
                                 removeTimerOverlay()
+                                hideSleepOverlay()
+                                removeBrickWall()
                                 stopLockScreenWatchdog()
                                 return@withContext
+                            }
+                            if (pausedSeen) {
+                                // resumed (dashboard, staff app or opened on the TV): lock screen + watchdog again
+                                pausedSeen = false
+                                if (!isLiveSession(data)) launchLockScreen(null)
                             }
                             if (!isLiveSession(data)) {
                                 // Server confirms session is not live — clear the pending flag
@@ -1826,6 +1834,9 @@ class KioskService : Service() {
             put("billing_mode", data.optString("billing_mode", ""))
         }
     }
+
+    /** The last sync found PSBill paused (RemoteControl); the first one after that brings the lock screen back. */
+    private var pausedSeen = false
 
     private fun lockDevice(invoiceJson: JSONObject? = null) {
         val shouldPersistEndedInvoice = invoiceJson != null ||
@@ -2268,6 +2279,7 @@ class KioskService : Service() {
     @RequiresApi(Build.VERSION_CODES.M)
     @OptIn(ExperimentalTvMaterial3Api::class)
     private fun showTimerOverlay(deviceData: JSONObject) {
+        if (RemoteControl.isPaused(this)) return   // Normal TV: nothing of PSBill on screen
         if (deviceStatus == "LOCKED" || LockActivity.isLockActivityVisible) {
             removeTimerOverlay()
             return
@@ -2880,6 +2892,7 @@ class KioskService : Service() {
 
     /** Time up: bricks build up from the bottom until the screen is closed, then the lounge name. */
     private fun showBrickWall() {
+        if (RemoteControl.isPaused(this)) return
         if (brickView != null || !Settings.canDrawOverlays(this)) return
         val name = loungeName.ifBlank { "Thanks for playing" }
         val next = if (queueWaiting > 0) "The next player is being called" else "Ask the staff to add time"
@@ -3946,7 +3959,7 @@ class KioskService : Service() {
     }
 
     private fun showSleepOverlay() {
-        if (sleepOverlayView != null) return
+        if (sleepOverlayView != null || RemoteControl.isPaused(this)) return
         isSleeping = true
         removeTimerOverlay()
         

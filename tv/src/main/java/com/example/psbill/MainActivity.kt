@@ -65,9 +65,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (RemoteControl.isPaused(this)) {   // paused / being removed by the owner (RemoteControl)
+        // Paused ("Normal TV"): opened by a person from the TV's app menu = PSBill takes the TV again;
+        // started by anything else = back to the TV's own launcher.
+        if (RemoteControl.isPaused(this) &&
+            !(RemoteControl.isMenuLaunch(intent?.action, intent?.categories) && RemoteControl.resumeOnTv(this))) {
             if (!RemoteControl.isRemoving(this)) startKioskServiceQuietly()
-            RemoteControl.openPausedPage(this)
+            RemoteControl.leave(this)
             finish()
             return
         }
@@ -118,7 +121,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isMainActivityVisible = true
         if (RemoteControl.isPaused(this)) {
-            RemoteControl.openPausedPage(this)
+            RemoteControl.leave(this)
             finish()
             return
         }
