@@ -123,8 +123,9 @@ private data class AlertLook(val icon: String, val action: String, val screen: S
 private fun lookOf(kind: String): AlertLook = when {
     kind == "SMS_UNSENT" -> AlertLook("✉️", "Buy SMS bundle", "sms")
     kind == "METER_READING" || kind == "DAILY_METER" -> AlertLook("💧", "Read the meter", "stock")
-    kind == "READY_LOW" -> AlertLook("🚰", "Refill now", "stock")
-    kind == "STORAGE_LOW" -> AlertLook("📦", "Restock", "stock")
+    kind == "READY_LOW" -> AlertLook("🚰", "Purify water", "stock")
+    kind == "STORAGE_LOW" -> AlertLook("📦", "Order raw water", "stock")
+    kind == "SAVE_CONTACTS" -> AlertLook("👤", "Save the contacts", "customers")
     kind == "NEGATIVE_STOCK" -> AlertLook("⚠️", "Fix the stock", "stock")
     kind == "DAILY_CLOSE" -> AlertLook("💵", "Count the cash", "stock")
     kind == "VALUE_PLAN_DELIVER" -> AlertLook("🚚", "See deliveries", "orders")

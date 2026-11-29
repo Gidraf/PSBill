@@ -370,6 +370,7 @@ object StockFeature : FeatureModule() {
                 AssistChip(onClick = { onAction("SALE") }, label = { Text("Sale") })
                 AssistChip(onClick = { onAction("WASTE") }, label = { Text("Loss / spoiled") })
                 if (bulk) AssistChip(onClick = { onAction("BACKWASH") }, label = { Text("Backwash") })
+                if (item.optBoolean("meter_enabled")) AssistChip(onClick = { onAction("RECYCLE") }, label = { Text("Recycle (not clean)") })
                 if (!attendant) AssistChip(onClick = { onAction("EDIT") }, label = { Text("Edit levels") })
                 AssistChip(onClick = { onAction("STOCK_TAKE") }, label = { Text("Stock take") })
             }
@@ -392,7 +393,8 @@ object StockFeature : FeatureModule() {
         var saving by remember { mutableStateOf(false) }
         val title = when (action) {
             "RESTOCK" -> "Restock"; "METER" -> "Meter reading"; "TRANSFER" -> item.optString("transfer_label")
-            "SALE" -> "Sale"; "WASTE" -> "Loss / spoiled"; "BACKWASH" -> "Backwash"; "EDIT" -> "Edit levels"; else -> "Stock take"
+            "SALE" -> "Sale"; "WASTE" -> "Loss / spoiled"; "BACKWASH" -> "Backwash"; "EDIT" -> "Edit levels"
+            "RECYCLE" -> "Recycle water"; else -> "Stock take"
         }
         val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
         AlertDialog(
@@ -435,6 +437,27 @@ object StockFeature : FeatureModule() {
                                 }
                             }
                         }
+                        "RECYCLE" -> {
+                            // owner 2026-11-29: pumped through the meter but not clean enough -> back to the raw tank
+                            Text("The water went through the meter but is not clean enough. Enter the meter reading now: the litres it shows go back from ${item.optString("ready_label")} to ${item.optString("storage_label")} to be purified again.", fontSize = 12.sp, color = AjiriwaColors.TextMuted)
+                            val mu = item.optString("meter_unit").takeIf { it != "null" } ?: ""
+                            val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
+                            val faceDecimals = decimals ?: if (mu == "m3") 1 else null
+                            if (faceDecimals != null) {
+                                MeterFace(item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu) { amount = it }
+                            } else {
+                                OutlinedTextField(amount, { amount = it }, label = { Text("Meter now shows ($mu)") }, keyboardOptions = num, singleLine = true)
+                            }
+                            val last = item.optDouble("last_meter_reading")
+                            amount.toDoubleOrNull()?.let { r ->
+                                if (!last.isNaN()) {
+                                    val d = (r - last) * item.optDouble("meter_factor", 1.0)
+                                    Text(if (d > 0) "The meter shows ${fmt(d)} $unit since the last reading" else "The reading must be higher than the last one",
+                                        fontSize = 12.sp, color = if (d > 0) AjiriwaColors.TextPrimary else AjiriwaColors.Danger)
+                                }
+                            }
+                            OutlinedTextField(amount2, { amount2 = it }, label = { Text("Litres to recycle (empty = all)") }, keyboardOptions = num, singleLine = true)
+                        }
                         "EDIT" -> {
                             Text("Set the levels as they are now — the change is kept in the history.", fontSize = 12.sp, color = AjiriwaColors.TextMuted)
                             OutlinedTextField(amount, { amount = it }, label = { Text("${item.optString("storage_label")} ($unit)") }, keyboardOptions = num, singleLine = true)
@@ -446,7 +469,12 @@ object StockFeature : FeatureModule() {
                             OutlinedTextField(amount, { amount = it }, label = { Text("${item.optString("storage_label")} counted") }, keyboardOptions = num, singleLine = true)
                             OutlinedTextField(amount2, { amount2 = it }, label = { Text("${item.optString("ready_label")} counted") }, keyboardOptions = num, singleLine = true)
                         }
-                        else -> OutlinedTextField(amount, { amount = it }, label = { Text("Quantity ($unit)") }, keyboardOptions = num, singleLine = true)
+                        else -> {
+                            OutlinedTextField(amount, { amount = it }, label = { Text("Quantity ($unit)") }, keyboardOptions = num, singleLine = true)
+                            if (action == "TRANSFER" && item.optBoolean("meter_enabled")) {
+                                Text("The next meter reading counts this, so it is never moved twice. Still read the meter every day.", fontSize = 12.sp, color = AjiriwaColors.TextMuted)
+                            }
+                        }
                     }
                     if (action in listOf("WASTE", "BACKWASH")) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = bucket == "storage", onClick = { bucket = "storage" }, label = { Text(item.optString("storage_label")) })
@@ -474,6 +502,10 @@ object StockFeature : FeatureModule() {
                                     amount.toDoubleOrNull()?.let { put("storage", it) }; amount2.toDoubleOrNull()?.let { put("ready", it) }
                                     put("storage_capacity", cap1.toDoubleOrNull() ?: JSONObject.NULL); put("ready_capacity", cap2.toDoubleOrNull() ?: JSONObject.NULL)
                                     put("note", note)
+                                })
+                                "RECYCLE" -> api.post("/items/$id/recycle", JSONObject().apply {
+                                    put("reading", amount.toDouble()); amount2.toDoubleOrNull()?.let { put("litres", it) }
+                                    put("note", note); put("client_ref", "app:${UUID.randomUUID()}")
                                 })
                                 "STOCK_TAKE" -> api.post("/items/$id/stock-take", JSONObject().apply {
                                     amount.toDoubleOrNull()?.let { put("storage", it) }; amount2.toDoubleOrNull()?.let { put("ready", it) }; put("note", note)
@@ -527,7 +559,7 @@ object StockFeature : FeatureModule() {
 
     private fun typeLabel(t: String) = when (t) {
         "RESTOCK" -> "Restock"; "TRANSFER" -> "Processed / moved"; "SALE" -> "Sale"; "WASTE" -> "Loss"
-        "BACKWASH" -> "Backwash"; "ADJUSTMENT" -> "Adjustment"; "RETURN" -> "Returned"; "VOID" -> "Reversal"; else -> t
+        "BACKWASH" -> "Backwash"; "RECYCLE" -> "Recycled"; "ADJUSTMENT" -> "Adjustment"; "RETURN" -> "Returned"; "VOID" -> "Reversal"; else -> t
     }
 
     @Composable
