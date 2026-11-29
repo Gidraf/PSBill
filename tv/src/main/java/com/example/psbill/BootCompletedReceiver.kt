@@ -23,7 +23,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
             context.startService(serviceIntent)
         }
 
-        // Paused by the owner: the TV starts as a normal TV (its own home screen); the service keeps syncing.
+        // Paused by the owner ("Normal TV"): the TV starts on its own launcher (pinned by setHome), no
+        // PSBill screen; the service keeps syncing so "Resume PSBill" still works.
         if (RemoteControl.isPaused(context) && !RemoteControl.isRemoving(context)) {
             RemoteControl.setHome(context, false)
             return

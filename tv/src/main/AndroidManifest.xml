@@ -30,6 +30,14 @@
         android:name="android.hardware.type.television"
         android:required="true" />
 
+    <!-- Find the TV's own launcher for "Normal TV" (RemoteControl.tvLauncher; package visibility, API 30+) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
+
     <application
         android:name=".PSBillApplication"
         android:allowBackup="true"
@@ -54,8 +62,8 @@
             </intent-filter>
         </activity>
 
-        <!-- HOME for MainActivity. Disabled while the owner has paused PSBill (RemoteControl.setHome), so the
-             TV's own home screen is back and the TV works as normal; enabled again on resume. -->
+        <!-- HOME for MainActivity. Disabled while the owner has paused PSBill ("Normal TV", RemoteControl.setHome):
+             the TV's stock launcher is Home (pinned when device owner); enabled again on resume. -->
         <activity-alias
             android:name=".HomeAlias"
             android:targetActivity=".MainActivity"

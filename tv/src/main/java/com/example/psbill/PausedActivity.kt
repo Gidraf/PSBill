@@ -26,9 +26,8 @@ import androidx.compose.ui.unit.sp
 import java.lang.ref.WeakReference
 
 /*
- * What HOME shows while the owner has paused PSBill on this TV (RemoteControl). Nothing is
- * locked: the buttons open TV settings, the installed apps and the home-screen choice, and,
- * when the owner asked to remove PSBill, the uninstall prompt.
+ * Shown only while the owner is REMOVING PSBill from this TV (RemoteControl): the uninstall prompt plus
+ * TV settings / apps. A plain pause ("Normal TV") shows no PSBill page at all: the TV's own launcher.
  */
 class PausedActivity : ComponentActivity() {
 
