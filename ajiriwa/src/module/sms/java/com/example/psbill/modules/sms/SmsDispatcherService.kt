@@ -118,7 +118,8 @@ class SmsDispatcherService : Service() {
                 // The WebSocket push is primary; polling is the safety net
                 // (every tick while disconnected, every minute when connected).
                 if (!wsConnected || heartbeatTick % 4 == 0) fetchPendingSms()
-                if (heartbeatTick % 20 == 0) com.example.psbill.modules.sms.SmsSync.syncQuietly(applicationContext, listOf("calls"))
+                // every ~5 min (20 x 15 s): SMS, M-Pesa and calls from today on, whatever the WebSocket does
+                if (heartbeatTick % 20 == 0) com.example.psbill.modules.sms.SmsSync.syncQuietly(applicationContext, listOf("sms", "mpesa", "calls"))
                 heartbeatTick++
             } catch (e: Exception) {
                 Log.e(TAG, "Heartbeat error: ${e.message}")
@@ -209,6 +210,24 @@ class SmsDispatcherService : Service() {
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to register CallLog observer: ${e.message}")
+        }
+
+        // Any SMS written on the phone (bank, M-Pesa, Pochi, a reply from another SMS app ...) is uploaded within
+        // ~20 s while online, even when the live receiver missed it: the app starts the sync, not the server.
+        try {
+            contentResolver.registerContentObserver(
+                android.net.Uri.parse("content://sms"), true,
+                object : ContentObserver(heartbeatHandler) {
+                    private var pending = false
+                    override fun onChange(selfChange: Boolean) {
+                        if (pending) return
+                        pending = true
+                        heartbeatHandler.postDelayed({ pending = false; com.example.psbill.modules.sms.SmsSync.syncQuietly(applicationContext, listOf("sms", "mpesa")) }, 20_000)
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to register SMS observer: ${e.message}")
         }
 
         loadPrefsAndConnect(force = true)

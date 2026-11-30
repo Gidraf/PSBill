@@ -26,7 +26,7 @@ import org.json.JSONObject
  * One stream uploads at a time ([lock]) even when several triggers fire.
  */
 object SmsSync {
-    private const val CHUNK = 200
+    private const val CHUNK = 100
     private val OVERLAP_MS = mapOf("sms" to 2 * 3_600_000L, "mpesa" to 2 * 3_600_000L, "calls" to 6 * 3_600_000L)
     private val lock = Any()
     private val SMS_URI: Uri = Uri.parse("content://sms")
@@ -41,10 +41,22 @@ object SmsSync {
         return if (cur > 0) cur else System.currentTimeMillis() - firstDays * 86_400_000L
     }
 
-    /** Where an upload starts reading: the cursor minus the overlap (never in pending counts). */
+    /** Local midnight of today (the phone's time zone). */
+    private fun startOfToday(): Long = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    /**
+     * Where an upload starts reading (never in pending counts): the EARLIER of the cursor minus the overlap and
+     * today's midnight. So every sync re-sends the whole of today, and after midnight it still starts at
+     * yesterday's last uploaded message - the server keeps one row per message (owner 2026-11-30: "sync from
+     * today's last message to the latest one ... make sure it's up to date").
+     */
     private fun readFrom(c: Context, key: String, full: Boolean, firstDays: Int): Long {
         val s = since(c, key, full, firstDays)
-        return if (full || cursor(c, key) <= 0) s else maxOf(0L, s - (OVERLAP_MS[key] ?: 0L))
+        if (full || cursor(c, key) <= 0) return s
+        return maxOf(0L, minOf(s - (OVERLAP_MS[key] ?: 0L), startOfToday()))
     }
 
     /** Clear cursors (the next sync re-uploads the whole window). */
@@ -70,6 +82,8 @@ object SmsSync {
 
         private fun doSync(context: Context, full: Boolean): Int {
             if (!granted(context, Manifest.permission.READ_SMS)) throw IllegalStateException("SMS permission not granted")
+            // live SMS waiting in the outbox go first (the receiver queued them while offline)
+            runCatching { com.example.psbill.GatewayOutbox.flush(context) }
             var sent = 0
             val batch = JSONArray()
             var newest = cursor(context, key)

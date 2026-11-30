@@ -96,7 +96,7 @@ class DeliveryTrackingService : Service() {
             io.execute {
                 DeviceAgent.heartbeat(applicationContext)
                 flushOutboxes()
-                DeviceAgent.catchUp(applicationContext, every = 15 * 60_000L)
+                DeviceAgent.catchUp(applicationContext, every = 5 * 60_000L)
             }
             handler.post { applyTrackingSettings() }
             handler.postDelayed(this, DeviceAgent.heartbeatSeconds(applicationContext) * 1000)
