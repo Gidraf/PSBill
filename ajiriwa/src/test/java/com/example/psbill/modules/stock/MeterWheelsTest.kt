@@ -77,4 +77,26 @@ class MeterWheelsTest {
         assertEquals(20f, W.angleDelta(350f, 10f), 0.01f)    // across 12 o'clock clockwise
         assertEquals(-20f, W.angleDelta(10f, 350f), 0.01f)
     }
+
+    /** Every meter design (server meter_designs.py): whole wheels + decimals read the same number as the server. */
+    @Test fun designLayoutsReadLikeTheServer() {
+        // whole, frac, digits, expected (same cases as tests/test_meter_designs.py)
+        val cases = listOf(
+            Triple(5 to 4, "001234567", "123.4567"),     // dial_4
+            Triple(5 to 3, "01234567", "1234.567"),      // roller_5_3
+            Triple(6 to 2, "00456789", "4567.89"),       // roller_6_2
+            Triple(6 to 1, "0123456", "12345.6"),        // litre_counter
+            Triple(5 to 3, "00042050", "42.050"),        // digital_lcd
+        )
+        for ((shape, digits, want) in cases) {
+            assertEquals(want, W.value(d(digits), shape.first).toPlainString())
+            assertEquals(d(digits), W.digitsOf(BigDecimal(want), shape.first, shape.second))
+        }
+    }
+
+    @Test fun redRollerCarriesIntoBlack() {
+        // roller_6_2 at 0000 09.99 m3: the 10 L roller up one -> 10.00
+        assertEquals("10.00", W.value(W.step(d("00000999"), 7, 1), 6).toPlainString())
+    }
 }
+

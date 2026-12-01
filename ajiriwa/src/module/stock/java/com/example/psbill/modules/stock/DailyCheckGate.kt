@@ -321,6 +321,8 @@ private fun MeterCard(m: JSONObject, onReading: (String) -> Unit, notMoved: Bool
         else -> 0
     }
     val last = m.optDouble("last_reading").takeIf { !it.isNaN() }
+    val design = m.optJSONObject("design")
+    if (design != null) { DesignMeterCard(m, design, last, onReading, notMoved, onNotMoved); return }
     val key = m.optString("item_id") + "|" + m.optString("last_reading")
     val lastBd = remember(key) { BigDecimal.valueOf(last ?: 0.0) }
     val drumCount = maxOf(4, lastBd.toBigInteger().toString().length)
@@ -395,7 +397,7 @@ private fun MeterCard(m: JSONObject, onReading: (String) -> Unit, notMoved: Bool
 }
 
 @Composable
-private fun Drum(d: Int, width: androidx.compose.ui.unit.Dp = 36.dp, bump: (Int) -> Unit) {
+private fun Drum(d: Int, width: androidx.compose.ui.unit.Dp = 36.dp, face: DrumFace = DrumFace.BLACK, bump: (Int) -> Unit) {
     // roll it with a finger: up = the next number, one number per ~2/3 of the drum's height (carries like ▲ / ▼)
     val stepPx = with(LocalDensity.current) { (width * 8 / 9).toPx() }
     val spin = remember(stepPx) { MeterWheels.Spin(stepPx) }
@@ -404,7 +406,7 @@ private fun Drum(d: Int, width: androidx.compose.ui.unit.Dp = 36.dp, bump: (Int)
         Text("▲", color = Color(0xFF475569), fontSize = 16.sp, modifier = Modifier.clickable { bump(1) }.padding(6.dp))
         Box(
             Modifier.width(width).height(width * 4 / 3).clip(RoundedCornerShape(4.dp))
-                .background(Brush.verticalGradient(listOf(Color.Black, Color(0xFF262626), Color.Black)))
+                .background(face.brush)
                 .pointerInput(stepPx) {
                     detectDragGestures(onDragStart = { spin.reset() }) { change, drag ->
                         change.consume()
@@ -413,7 +415,7 @@ private fun Drum(d: Int, width: androidx.compose.ui.unit.Dp = 36.dp, bump: (Int)
                 }
                 .clickable { bump(1) },
             contentAlignment = Alignment.Center,
-        ) { Text("$d", color = Color.White, fontSize = (28 * width.value / 36).sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace) }
+        ) { Text("$d", color = face.text, fontSize = (28 * width.value / 36).sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace) }
         Text("▼", color = Color(0xFF475569), fontSize = 16.sp, modifier = Modifier.clickable { bump(-1) }.padding(6.dp))
     }
 }
@@ -465,5 +467,129 @@ private fun Dial(value: Int, label: String, size: androidx.compose.ui.unit.Dp = 
         }
         Text(label, color = Color(0xFFB91C1C), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             modifier = Modifier.padding(top = 2.dp).widthIn(max = size + 8.dp))
+    }
+}
+
+
+/** Colours of one number wheel: black drum, red roller, or a digit on a grey LCD screen. */
+internal enum class DrumFace(val brush: Brush, val text: Color) {
+    BLACK(Brush.verticalGradient(listOf(Color.Black, Color(0xFF262626), Color.Black)), Color.White),
+    RED(Brush.verticalGradient(listOf(Color(0xFF7F1D1D), Color(0xFFC81E1E), Color(0xFF7F1D1D))), Color.White),
+    LCD(Brush.verticalGradient(listOf(Color(0xFFB7C4A1), Color(0xFFB7C4A1))), Color(0xFF111827)),
+}
+
+/** Why the litres look impossible (same rule as the server's meter_check.implausible), else null. */
+private fun impossibleReason(litres: Double, lastAt: String?, check: JSONObject?): String? {
+    if (check == null) return null
+    val min = check.optDouble("min_allowed", 500.0)
+    if (litres <= min) return null
+    val at = isoMillis(lastAt) ?: return null
+    val hours = maxOf((System.currentTimeMillis() - at) / 3_600_000.0, 0.25)
+    val mph = check.optDouble("max_per_hour", 3000.0)
+    if (mph > 0 && litres / hours > mph) return "That is ${"%,.0f".format(litres / hours)} L an hour - more than the pump can give."
+    val typical = check.optDouble("typical_day").takeIf { !it.isNaN() && it > 0 } ?: return null
+    val allowed = maxOf(min, check.optDouble("jump_factor", 3.0) * typical * maxOf(1.0, hours / 24))
+    return if (litres > allowed) "This shop usually uses about ${"%,.0f".format(typical)} L a day." else null
+}
+
+/**
+ * The meter drawn like the design the owner picked (server meter_designs.spec): black drums / rollers for the whole
+ * units, then red dials, red rollers or digits on a screen. Same wheels (MeterWheels) as the old dial screen.
+ */
+@Composable
+private fun DesignMeterCard(m: JSONObject, d: JSONObject, last: Double?, onReading: (String) -> Unit,
+                            notMoved: Boolean, onNotMoved: (Boolean) -> Unit) {
+    val whole = d.optInt("whole", 5)
+    val frac = d.optInt("frac", 0)
+    val fracKind = d.optString("frac_kind")
+    val lcd = d.optString("body") == "lcd"
+    val unit = d.optString("unit", "m3")
+    val unitLabel = if (unit == "m3") "m³" else "L"
+    val labels = d.optJSONArray("frac_labels")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+    val key = m.optString("item_id") + "|" + m.optString("last_reading") + "|" + d.optString("key")
+    val lastBd = remember(key) { BigDecimal.valueOf(last ?: 0.0) }
+    var digits by remember(key) { mutableStateOf(MeterWheels.digitsOf(lastBd, whole, frac)) }
+    val reading = remember(digits) { MeterWheels.value(digits, whole) }
+    LaunchedEffect(reading) { onReading(reading.toPlainString()) }
+    val litres = last?.let { (reading - BigDecimal.valueOf(it)).toDouble() * m.optDouble("factor", 1.0) }
+    val itemUnit = m.optString("unit").ifBlank { "L" }
+    val rim = when (d.optString("body")) {
+        "brass" -> Color(0xFF8A6423); "blue" -> Color(0xFF1E3A8A); else -> Color(0xFF334155)
+    }
+    val inWindow = if (fracKind == "dial") whole else whole + frac
+
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AjiriwaColors.Surface).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(m.optString("name") + (m.optString("meter_number").takeIf { it.isNotBlank() && it != "null" }?.let { "  -  meter $it" } ?: ""),
+            color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text(d.optString("how"), color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(if (fracKind == "dial") 120.dp else 28.dp)).background(rim).padding(10.dp)
+                .clip(RoundedCornerShape(if (fracKind == "dial") 110.dp else 22.dp))
+                .background(if (lcd) Color(0xFFE5E7EB) else Color(0xFFF8FAFC)).padding(vertical = 16.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val drumWidth = minOf(36.dp, (maxWidth - 48.dp) / inWindow.coerceAtLeast(1) - 4.dp).coerceAtLeast(20.dp)
+            val dialSize = minOf(116.dp, (maxWidth - 12.dp) / 2)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (lcd) "TOTAL" else if (unit == "L") "LITRES" else "m³", color = Color(0xFF475569), fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Row(Modifier.clip(RoundedCornerShape(6.dp)).background(if (lcd) Color(0xFFB7C4A1) else Color(0xFFCBD5E1))
+                    .then(if (lcd) Modifier.border(3.dp, Color(0xFF4B5563), RoundedCornerShape(6.dp)) else Modifier)
+                    .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    (0 until inWindow).forEach { i ->
+                        if (lcd && i == whole) Text(".", color = Color(0xFF111827), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        val face = when { lcd -> DrumFace.LCD; i >= whole -> DrumFace.RED; else -> DrumFace.BLACK }
+                        Drum(digits[i], drumWidth, face) { by -> digits = MeterWheels.step(digits, i, by) }
+                    }
+                    if (lcd) Text(" $unitLabel", color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                if (fracKind != "dial" && frac > 0 && labels.isNotEmpty()) Text(
+                    (if (lcd) "after the dot: " else "red: ") + labels.joinToString(" · "),
+                    color = if (lcd) Color(0xFF334155) else Color(0xFFB91C1C), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                if (fracKind == "dial") {
+                    Text("Red needles: tap the number each needle has just passed", color = Color(0xFF334155), fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                    (0 until frac).chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { k ->
+                                Dial(digits[whole + k], labels.getOrElse(k) { "decimal ${k + 1}" }, dialSize,
+                                    onTurn = { by -> digits = MeterWheels.step(digits, whole + k, by) },
+                                ) { v -> digits = MeterWheels.set(digits, whole + k, v) }
+                            }
+                        }
+                    }
+                }
+            }
+        } }
+        Text("Tap ▲ / ▼ (or roll a number with your finger) until the picture matches the meter.",
+            color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+        Text("Reading: ${reading.toPlainString()} $unitLabel", color = AjiriwaColors.TextPrimary, fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        if (last == null) {
+            Text("First reading for this meter: it is the starting point.", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+        } else {
+            val lastAt = m.optString("last_at").takeIf { it.length >= 16 }?.take(16)?.replace('T', ' ') ?: ""
+            Text("Last reading ${BigDecimal.valueOf(last).stripTrailingZeros().toPlainString()} $unitLabel $lastAt",
+                color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+            val l = litres ?: 0.0
+            when {
+                l < 0 -> Text("Lower than the last reading - check every number again.", color = AjiriwaColors.Danger, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                l == 0.0 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = notMoved, onCheckedChange = onNotMoved)
+                    Text("The meter has not moved since the last reading", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+                }
+                else -> {
+                    Text("= ${"%,.1f".format(l)} $itemUnit since the last reading", color = Color(0xFF0369A1),
+                        fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    impossibleReason(l, m.optString("last_at"), m.optJSONObject("check"))?.let { why ->
+                        Text("${"%,.0f".format(l)} $itemUnit looks too much. $why Check every number again" +
+                            (if (fracKind == "dial") " - each red dial is ten times smaller than the one before" else "") +
+                            ". If it is right, save it and save the same reading again to confirm.",
+                            color = Color(0xFFB45309), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 }
