@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Properties module: camera captures + "use my location" for the house pin -->
+<!-- Properties module: camera captures. "Use my location" for the house pin uses the location
+     permission of the attendant build (src/attendant); the owner build types the pin instead. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application>
         <provider

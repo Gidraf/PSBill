@@ -73,7 +73,9 @@ object AppModules {
     /** Every nav item compiled into this build, in drawer order. */
     val partnerNav: List<NavModule>
         get() = (CompiledModules.features.map { it.nav } +
-            builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav + appsNav +
+            builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav +
+            // Phone apps = launcher mode + PhoneLock of the BUSINESS phone; never on an owner's personal phone
+            (if (AppVariant.isOwner) emptyList() else listOf(appsNav)) +
             listOf(todayNav, boardNav, inboxNav, usageNav, staffNav, billingNav, businessNav))
             .sortedBy { it.order }
 

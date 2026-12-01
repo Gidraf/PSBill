@@ -231,6 +231,7 @@ object DeviceAgent {
                 }
                 put("network", network(context))
                 put("modules", JSONArray(CompiledModules.keys.toList()))
+                put("variant", AppVariant.name)   // owner | attendant: the server offers updates of the same kind
                 put("permissions", permissions(context))
                 put("pending", pendingCounts(context))
                 put("last_sync", lastSyncJson(context))

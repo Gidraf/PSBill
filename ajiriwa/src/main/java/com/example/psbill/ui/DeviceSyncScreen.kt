@@ -154,12 +154,16 @@ fun DeviceAgentEffects(ctx: ModuleContext) {
         if (ctx.partnerId.isBlank()) return@LaunchedEffect
         DeviceAgent.start(context)
         val want = buildList {
-            add(Manifest.permission.ACCESS_FINE_LOCATION)
-            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            // owner build (personal phone): not in the manifest, never asked
+            if (com.example.psbill.core.AppVariant.canUseLocation(context)) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }
         val perms = DeviceAgent.permissions(context)
-        if (!perms.optBoolean("location") || !perms.optBoolean("notifications")) ask(want.toTypedArray())
+        val noLocation = want.contains(Manifest.permission.ACCESS_FINE_LOCATION) && !perms.optBoolean("location")
+        if (noLocation || !perms.optBoolean("notifications")) ask(want.toTypedArray())
     }
 }
 
@@ -313,9 +317,10 @@ private fun ThisPhone(ctx: ModuleContext) {
             }
         }
 
+        val locationApp = com.example.psbill.core.AppVariant.canUseLocation(context)
         val missing = buildList {
-            if (!perms.optBoolean("location")) add("location")
-            if (perms.optBoolean("location") && !perms.optBoolean("background_location")) add("background")
+            if (locationApp && !perms.optBoolean("location")) add("location")
+            if (locationApp && perms.optBoolean("location") && !perms.optBoolean("background_location")) add("background")
             if (!perms.optBoolean("notifications")) add("notifications")
         }
         if (missing.isNotEmpty()) item {

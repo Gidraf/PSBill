@@ -199,7 +199,7 @@ fun PropertyFormScreen(
                     }
                     1 -> {
                         Text("Tap the map where the house is, or stand at the gate and use GPS.", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
-                        OutlinedButton(onClick = ::useMyLocation) { Icon(Icons.Filled.MyLocation, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Use my current location") }
+                        if (com.example.psbill.core.AppVariant.canUseLocation(ctx)) OutlinedButton(onClick = ::useMyLocation) { Icon(Icons.Filled.MyLocation, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Use my current location") }
                         val lat = (form["latitude"] as? Number)?.toDouble()
                         val lng = (form["longitude"] as? Number)?.toDouble()
                         val shop = context?.optJSONObject("shop")?.let { GeoPoint(it.getDouble("lat"), it.getDouble("lng")) }

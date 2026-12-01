@@ -318,8 +318,14 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         var mpesaCode by remember { mutableStateOf(order.optString("mpesa_receipt").ifBlank { order.optString("transactionId", "") }) }
         var mpesaDetails by remember { mutableStateOf(order.optString("mpesa_details", "")) }
 
-        val mpesaOptions = remember(amount, customerPhone) {
-            fetchDeviceMpesaSms(context, amount, customerPhone)
+        // This phone's own M-Pesa SMS (attendant build); the owner build (no SMS permission, personal phone)
+        // shows the M-Pesa messages the attendant phones uploaded to the server instead.
+        val mpesaOptions by androidx.compose.runtime.produceState(initialValue = emptyList<MpesaOption>(), amount, customerPhone) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+                    fetchDeviceMpesaSms(context, amount, customerPhone)
+                else fetchServerMpesa(client, base, headers(), partnerId, amount, customerPhone)
+            }
         }
 
         val scrollState = rememberScrollState()
@@ -756,6 +762,35 @@ fun fetchDeviceMpesaSms(context: Context, orderAmount: String, customerPhone: St
         e.printStackTrace()
     }
     return list
+}
+
+/** M-Pesa payments the business phones uploaded (GET /api/v1/mobile/<pid>/data/mpesa), newest first. */
+fun fetchServerMpesa(client: OkHttpClient, base: String, headers: Headers, partnerId: String,
+                     orderAmount: String, customerPhone: String): List<MpesaOption> {
+    if (partnerId.isBlank()) return emptyList()
+    return try {
+        val req = Request.Builder().url("$base/api/v1/mobile/$partnerId/data/mpesa?type=RECEIVED&limit=15&sort=newest")
+            .headers(headers).get().build()
+        client.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) return emptyList()
+            val items = org.json.JSONObject(r.body?.string().orEmpty()).optJSONArray("items") ?: return emptyList()
+            val cleanOrderAmt = orderAmount.replace(",", "").toDoubleOrNull() ?: -1.0
+            val cleanPhone = customerPhone.replace("+", "").takeLast(9)
+            (0 until items.length()).mapNotNull { i ->
+                val o = items.optJSONObject(i) ?: return@mapNotNull null
+                val code = o.optString("status").takeIf { s -> s != "null" }.orEmpty()
+                val amt = o.optDouble("amount", -1.0)
+                val body = o.optString("body").takeIf { s -> s != "null" }.orEmpty()
+                val phone = o.optString("phone").takeIf { s -> s != "null" }.orEmpty()
+                val isMatch = (cleanOrderAmt > 0 && Math.abs(cleanOrderAmt - amt) < 0.01) ||
+                    (cleanPhone.isNotBlank() && phone.takeLast(9) == cleanPhone)
+                MpesaOption(code, if (amt >= 0) String.format(java.util.Locale.US, "%.2f", amt) else "",
+                    o.optString("name").ifBlank { "M-PESA" }, body, isMatch)
+            }
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
 }
 
 /** Local start date (YYYY-MM-DD) for the quick date filters. */

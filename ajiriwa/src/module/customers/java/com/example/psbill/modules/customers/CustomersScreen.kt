@@ -382,7 +382,8 @@ private fun CustomerEditor(
                 Box(Modifier.weight(1f)) { Field("Latitude", lat, { lat = it }, keyboard = KeyboardType.Decimal) }
                 Box(Modifier.weight(1f)) { Field("Longitude", lng, { lng = it }, keyboard = KeyboardType.Decimal) }
             }
-            OutlinedButton(
+            // owner build (personal phone): no location permission, the pin is typed or set by the attendant
+            if (com.example.psbill.core.AppVariant.canUseLocation(context)) OutlinedButton(
                 onClick = {
                     val granted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
                         .any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }

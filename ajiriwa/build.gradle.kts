@@ -14,6 +14,18 @@ extra["featureModules.builtIn"] = listOf("wifi", "arcade")
 extra["featureModules.package"] = "com.example.psbill.core"
 extra["featureModules.featurePkg"] = "com.example.psbill.modules"
 extra["featureModules.baseClass"] = "FeatureModule"
+
+// ── Who the build is for (owner 2026-12-01): -Pajiriwa.variant=attendant|owner ───────────────
+// attendant (default) = the business phone: every module, SMS / call log / contacts / location.
+// owner = owners' and admins' PERSONAL phones: the same screens, but NO sensitive permission at
+// all. The phone-data modules are never compiled in and src/owner/AndroidManifest.xml removes
+// anything left; the build fails if the merged manifest still has one (verify*OwnerPermissions).
+val appVariant: String = (findProperty("ajiriwa.variant") as String?)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "attendant"
+if (appVariant !in listOf("attendant", "owner")) throw GradleException("ajiriwa.variant must be attendant or owner, not '$appVariant'")
+val ownerExcludedModules = listOf("sms")   // phone SMS gateway, M-Pesa capture, call log, contacts sync
+extra["featureModules.variant"] = appVariant
+if (appVariant == "owner") extra["featureModules.exclude"] = ownerExcludedModules
+extra["featureModules.extraManifests"] = listOf(file("src/$appVariant/AndroidManifest.xml"))
 apply(from = rootProject.file("gradle/feature-modules.gradle.kts"))
 
 @Suppress("UNCHECKED_CAST")
@@ -88,6 +100,40 @@ android {
         // build-type overlay so the AGP manifest merger handles them normally.
         if (moduleManifest != null) {
             listOf("debug", "release").forEach { getByName(it).manifest.srcFile(moduleManifest) }
+        }
+    }
+}
+
+// Owner build: refuse an APK whose merged manifest still asks for a sensitive permission.
+val ownerForbiddenPermissions = listOf(
+    "READ_SMS", "RECEIVE_SMS", "SEND_SMS", "WRITE_SMS", "RECEIVE_MMS", "RECEIVE_WAP_PUSH",
+    "READ_CALL_LOG", "WRITE_CALL_LOG", "PROCESS_OUTGOING_CALLS", "CALL_PHONE", "ANSWER_PHONE_CALLS",
+    "READ_CONTACTS", "WRITE_CONTACTS", "GET_ACCOUNTS", "READ_PHONE_STATE", "READ_PHONE_NUMBERS",
+    "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "FOREGROUND_SERVICE_LOCATION",
+    "ACCESS_MEDIA_LOCATION", "BIND_NOTIFICATION_LISTENER_SERVICE", "BIND_ACCESSIBILITY_SERVICE",
+    "QUERY_ALL_PACKAGES", "PACKAGE_USAGE_STATS", "RECORD_AUDIO", "BODY_SENSORS", "ACTIVITY_RECOGNITION",
+    "MANAGE_EXTERNAL_STORAGE",
+).map { "android.permission.$it" }
+
+if (appVariant == "owner") {
+    androidComponents {
+        onVariants { v ->
+            val manifest = v.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
+            val forbidden = ownerForbiddenPermissions
+            val verify = tasks.register("verify${v.name.replaceFirstChar(Char::uppercaseChar)}OwnerPermissions") {
+                group = "verification"
+                description = "Fails when the owner APK's merged manifest asks for a sensitive permission."
+                inputs.file(manifest)
+                doLast {
+                    val text = manifest.get().asFile.readText()
+                    val asked = Regex("<uses-permission[^>]*android:name=\"([^\"]+)\"").findAll(text).map { it.groupValues[1] }.toSet()
+                    val found = forbidden.filter { it in asked } +
+                        if (Regex("foregroundServiceType=\"[^\"]*location").containsMatchIn(text)) listOf("location foreground service") else emptyList()
+                    if (found.isNotEmpty()) throw GradleException("Owner build must not ask for: ${found.joinToString()}")
+                    logger.lifecycle("[ajiriwa] owner ${v.name}: no sensitive permission in the merged manifest")
+                }
+            }
+            tasks.matching { it.name == "assemble${v.name.replaceFirstChar(Char::uppercaseChar)}" }.configureEach { dependsOn(verify) }
         }
     }
 }

@@ -49,7 +49,9 @@ object OrdersFeature : FeatureModule() {
         val context = LocalContext.current
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
         LaunchedEffect(ctx.partnerId) {
-            val missing = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            // owner build: location is not in the manifest, so this asks for nothing
+            val missing = com.example.psbill.core.AppVariant.onlyDeclared(context,
+                listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 .filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
             if (missing.isNotEmpty()) launcher.launch(missing.toTypedArray())
         }

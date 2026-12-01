@@ -76,7 +76,8 @@ object AppUpdater {
                 val modules = runCatching { CompiledModules.keys.joinToString(",") }.getOrDefault("")
                 val url = "https://${DeviceIdentity.server(app)}/api/v1/mobile/app-update?app=ajiriwa" +
                     "&version_code=${DeviceAgent.installedVersionCode(app)}" +
-                    "&modules=" + java.net.URLEncoder.encode(modules, "UTF-8")
+                    "&modules=" + java.net.URLEncoder.encode(modules, "UTF-8") +
+                    "&variant=" + AppVariant.name
                 val token = DeviceIdentity.token(app)
                 val b = Request.Builder().url(url).header("X-Device-Id", DeviceIdentity.installId(app))
                 if (token.isNotBlank()) b.header("Authorization", "Bearer $token")

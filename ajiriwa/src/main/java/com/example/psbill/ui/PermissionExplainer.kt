@@ -128,7 +128,8 @@ fun rememberExplainedPermissions(onDone: (granted: Set<String>) -> Unit): (Array
         }
     }
     return remember(context) {
-        { perms ->
+        { asked ->
+            val perms = com.example.psbill.core.AppVariant.onlyDeclared(context, asked.toList())
             val missing = perms.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
             if (missing.isEmpty()) onDone(perms.toSet()) else pending = missing
         }

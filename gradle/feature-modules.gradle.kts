@@ -8,6 +8,9 @@
  *   extra["featureModules.package"]    = "com.example.psbill.core"  // package of the generated registry
  *   extra["featureModules.featurePkg"] = "com.example.psbill.modules"
  *   extra["featureModules.baseClass"]  = "FeatureModule"            // type of the registry's `features` list
+ *   extra["featureModules.variant"]    = "owner"                    // optional: written as CompiledModules.VARIANT
+ *   extra["featureModules.exclude"]    = listOf("sms")              // optional: never compiled, whatever the selection
+ *   extra["featureModules.extraManifests"] = listOf(file(...))      // optional: merged into the overlay too
  *
  * Selection (first match wins):
  *   1. -P<app>.modules=sms,orders       exact list, e.g. for CI
@@ -34,12 +37,17 @@ val fmBuiltIn = (if (extra.has("featureModules.builtIn")) extra["featureModules.
 val fmPackage = extra["featureModules.package"] as String
 val fmFeaturePkg = extra["featureModules.featurePkg"] as String
 val fmBaseClass = extra["featureModules.baseClass"] as String
+val fmVariant = (if (extra.has("featureModules.variant")) extra["featureModules.variant"] as String? else null).orEmpty()
+@Suppress("UNCHECKED_CAST")
+val fmExclude = (if (extra.has("featureModules.exclude")) extra["featureModules.exclude"] as List<String>? else null).orEmpty()
+@Suppress("UNCHECKED_CAST")
+val fmExtraManifests = (if (extra.has("featureModules.extraManifests")) extra["featureModules.extraManifests"] as List<File>? else null).orEmpty()
 
 // ── 1. Resolve the selection ─────────────────────────────────────────────────
 val propsFile = rootProject.file("modules.properties")
 val cliList = (findProperty("$fmApp.modules") as String?)?.trim()
 
-val fmEnabled: List<String> = if (!cliList.isNullOrEmpty()) {
+val fmSelected: List<String> = if (!cliList.isNullOrEmpty()) {
     val wanted = cliList.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     val unknown = wanted - fmCatalogue.toSet()
     if (unknown.isNotEmpty()) throw GradleException("-P$fmApp.modules: unknown module(s) $unknown. Known: $fmCatalogue")
@@ -59,8 +67,10 @@ val fmEnabled: List<String> = if (!cliList.isNullOrEmpty()) {
         }
     }
 }
+val fmEnabled: List<String> = fmSelected.filter { it !in fmExclude }
+if (fmSelected.size != fmEnabled.size) logger.lifecycle("[$fmApp] ${fmVariant.ifEmpty { "this" }} build leaves out: ${(fmSelected - fmEnabled.toSet()).joinToString()}")
 if (fmEnabled.isEmpty()) throw GradleException("No $fmApp modules selected — tick at least one in modules.properties")
-logger.lifecycle("[$fmApp] compiling modules: ${fmEnabled.joinToString()}  (skipped: ${(fmCatalogue - fmEnabled.toSet()).joinToString().ifEmpty { "none" }})")
+logger.lifecycle("[$fmApp] compiling modules${if (fmVariant.isNotEmpty()) " ($fmVariant)" else ""}: ${fmEnabled.joinToString()}  (skipped: ${(fmCatalogue - fmEnabled.toSet()).joinToString().ifEmpty { "none" }})")
 
 // ── 2. Generate the registry ─────────────────────────────────────────────────
 fun pascal(s: String) = s.split('_', '-').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
@@ -80,6 +90,9 @@ val registry = buildString {
     appendLine("package $fmPackage")
     appendLine()
     appendLine("object CompiledModules {")
+    appendLine("    /** Build variant (e.g. owner | attendant), empty when the app has none. */")
+    appendLine("    const val VARIANT: String = \"$fmVariant\"")
+    appendLine()
     appendLine("    /** Every module compiled into this build. */")
     appendLine("    val keys: Set<String> = setOf(${fmEnabled.joinToString { "\"$it\"" }})")
     appendLine()
@@ -95,7 +108,8 @@ val registryFile = File(genSrc, fmPackage.replace('.', '/') + "/CompiledModules.
 writeIfChanged(registryFile, registry)
 
 // ── 3. Merge module manifest fragments into one overlay ──────────────────────
-val fragments = featureModules.map { project.file("src/module/$it/AndroidManifest.xml") }.filter { it.exists() }
+val fragments = featureModules.map { project.file("src/module/$it/AndroidManifest.xml") }.filter { it.exists() } +
+    fmExtraManifests.filter { it.exists() }
 val overlay = File(genRoot, "AndroidManifest.xml")
 var manifestText: String? = null
 if (fragments.isNotEmpty()) {

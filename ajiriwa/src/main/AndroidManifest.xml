@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Core manifest. Feature modules (src/module/<name>/AndroidManifest.xml) are
+    Core manifest. NO sensitive permission here (SMS, call log, contacts, phone state, location):
+    they come from the attendant-only manifests (src/attendant + the sms module), so the owner build
+    (-Pajiriwa.variant=owner, installed on owners' personal phones) asks for none of them.
+    Feature modules (src/module/<name>/AndroidManifest.xml) are
     merged in at build time only when ticked in ../../modules.properties, so an
     APK built without e.g. the SMS module never asks for SMS permissions.
 -->
@@ -15,11 +18,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Always-on phone agent: continuous location + sync heartbeat (DeliveryTrackingService) -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- Always-on phone agent: sync heartbeat (DeliveryTrackingService). Its LOCATION permissions live in
+         src/attendant/AndroidManifest.xml: the owner build (personal phones) has none. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- In-app updates (PackageInstaller) -->
