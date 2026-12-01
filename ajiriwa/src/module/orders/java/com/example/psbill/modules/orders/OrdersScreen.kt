@@ -39,6 +39,7 @@ import com.example.psbill.ui.theme.AjiriwaColors
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -59,7 +60,7 @@ private const val TAG = "OrdersScreen"
  * - Order detail bottom sheet: line items, customer info, delivery notes
  */
 @Composable
-fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Modifier) {
+fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Modifier, partnerId: String = "") {
     val context = LocalContext.current
     val client = remember { com.example.psbill.core.ActivityLog.client }
     val base = remember(server) { "https://${server.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')}" }
@@ -113,6 +114,26 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     var showCreateOrderScreen by remember { mutableStateOf(false) }
     var manageOrder by remember { mutableStateOf<JSONObject?>(null) }
     var showCashSale by remember { mutableStateOf(false) }
+    // "On my way": sent times this session (the list reloads after) + the ones being sent
+    var omwSent by remember { mutableStateOf(mapOf<String, String>()) }
+    var omwBusy by remember { mutableStateOf(setOf<String>()) }
+    val snack = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    fun omwAt(o: JSONObject): String? = omwSent[o.optString("id")] ?: omwSentAt(o)
+    fun onMyWay(o: JSONObject) {
+        val id = o.optString("id")
+        omwBusy = omwBusy + id
+        sendOnMyWay(context, base, headers(), partnerId.ifBlank { o.optString("partner_id") }, id) { ok, at, msg ->
+            omwBusy = omwBusy - id
+            if (ok) {
+                omwSent = omwSent + (id to (at ?: java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())))
+                selectedOrder = null
+                load()
+            }
+            scope.launch { snack.showSnackbar(msg) }
+        }
+    }
 
     if (showCreateOrderScreen) {
         CreateOrderScreen(
@@ -127,7 +148,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         return
     }
 
-    val statusChips = listOf("" to "ALL", "PENDING" to "Pending", "PROCESSING" to "Processing",
+    val statusChips = listOf("" to "ALL", "PENDING" to "Pending", "PROCESSING" to "Processing", "ON_MY_WAY" to "On my way",
                              "DELIVERED" to "Delivered", "CANCELLED" to "Cancelled")
 
     LaunchedEffect(page, statusFilter, dateRange) { load() }
@@ -432,50 +453,10 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     // Delivery Tracking Controls
                     Text("🛵 Delivery & Tracking Controls", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                val hasFine = ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                val hasCoarse = ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                
-                                if (!hasFine && !hasCoarse) {
-                                    Toast.makeText(context, "Location permission required for delivery tracking", Toast.LENGTH_LONG).show()
-                                    return@Button
-                                }
-
-                                val intent = Intent(context, com.example.psbill.DeliveryTrackingService::class.java).apply {
-                                    action = com.example.psbill.DeliveryTrackingService.ACTION_START_DELIVERY
-                                    putExtra("order_id", orderId)
-                                }
-                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                    context.startForegroundService(intent)
-                                } else {
-                                    context.startService(intent)
-                                }
-
-                                // Directly notify backend API to start delivery tracking session & send SMS
-                                val sessionBody = JSONObject().apply { put("action", "start") }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-                                val sessionReq = Request.Builder()
-                                    .url("$base/api/v1/delivery/orders/$orderId/session")
-                                    .headers(headers())
-                                    .post(sessionBody)
-                                    .build()
-
-                                client.newCall(sessionReq).enqueue(object : Callback {
-                                    override fun onFailure(call: Call, e: IOException) {
-                                        Log.e(TAG, "Backend delivery session start failed: ${e.message}")
-                                    }
-                                    override fun onResponse(call: Call, response: Response) {
-                                        Log.d(TAG, "Backend delivery session start response: ${response.code}")
-                                        response.close()
-                                    }
-                                })
-
-                                updateStatus(orderId, "PROCESSING", paymentMethod, mpesaCode, mpesaDetails)
-                                Toast.makeText(context, "🛵 Delivery Tracking Started & SMS Sent!", Toast.LENGTH_SHORT).show()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("▶️ Start Delivery", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        if (omwOpen(status) || omwAt(order) != null) {
+                            // one SMS with the tracking link + this phone's GPS on (sendOnMyWay)
+                            OnMyWayButton(omwAt(order), orderId in omwBusy, onClick = { onMyWay(order) }, modifier = Modifier.weight(1f))
+                        }
 
                         Button(
                             onClick = {
@@ -555,7 +536,8 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     }
 
     // ── Main UI ───────────────────────────────────────────────────────────────
-    Column(modifier.fillMaxSize().padding(16.dp)) {
+    Box(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
         // Header + refresh + Create Order
         Row(
             Modifier.fillMaxWidth(),
@@ -636,7 +618,13 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(orders) { order -> OrderCard(order, onTap = { selectedOrder = order }) }
+                    items(orders) { order ->
+                        val showOmw = omwOpen(order.optString("status")) || omwAt(order) != null
+                        OrderCard(order, onTap = { selectedOrder = order }, onMyWay = if (!showOmw) null else {
+                            { OnMyWayButton(omwAt(order), order.optString("id") in omwBusy, onClick = { onMyWay(order) },
+                                modifier = Modifier.fillMaxWidth()) }
+                        })
+                    }
                 }
 
                 // Pagination
@@ -659,10 +647,12 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
             }
         }
     }
+    SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+    }
 }
 
 @Composable
-private fun OrderCard(order: JSONObject, onTap: () -> Unit) {
+private fun OrderCard(order: JSONObject, onTap: () -> Unit, onMyWay: (@Composable () -> Unit)? = null) {
     val id = order.optString("id").takeLast(6).uppercase()
     val customer = order.optString("whatsapp_name").ifBlank { order.optString("user_phone").ifBlank { "Customer" } }
     val amount = order.optString("amount").ifBlank { order.optString("total_amount", "0") }
@@ -696,6 +686,7 @@ private fun OrderCard(order: JSONObject, onTap: () -> Unit) {
                 PillChip(status.replaceFirstChar { it.uppercase() }, statusChipColor(status), showDot = true)
             }
         }
+        if (onMyWay != null) { Spacer(Modifier.height(8.dp)); onMyWay() }
     }
 }
 
@@ -703,6 +694,7 @@ private fun statusChipColor(status: String): Color = when (status.uppercase()) {
     "DELIVERED", "COMPLETED", "PAID" -> AjiriwaColors.Success
     "PENDING" -> AjiriwaColors.Warning
     "PROCESSING", "AWAITING_DELIVERY" -> Color(0xFF3B82F6)
+    "ON_MY_WAY" -> Color(0xFF0288D1)
     "CANCELLED", "FAILED" -> AjiriwaColors.Danger
     else -> AjiriwaColors.TextSecondary
 }

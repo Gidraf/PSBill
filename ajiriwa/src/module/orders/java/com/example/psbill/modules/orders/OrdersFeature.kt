@@ -34,7 +34,7 @@ object OrdersFeature : FeatureModule() {
                 }
             }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()) {
-                if (tab == 0) OrdersScreen(ctx.server, ctx.headers) else MyDeliveries(ctx)
+                if (tab == 0) OrdersScreen(ctx.server, ctx.headers, partnerId = ctx.partnerId) else MyDeliveries(ctx)
             }
         }
     }

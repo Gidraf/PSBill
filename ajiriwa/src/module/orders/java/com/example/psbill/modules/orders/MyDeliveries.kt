@@ -15,7 +15,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.psbill.core.ModuleContext
+import com.example.psbill.ui.screens.OnMyWayButton
+import com.example.psbill.ui.screens.sendOnMyWay
 import com.example.psbill.ui.theme.AjiriwaColors
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -48,7 +52,12 @@ fun MyDeliveries(ctx: ModuleContext) {
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(day, ctx.partnerId) {
+    var reload by remember { mutableStateOf(0) }
+    var busy by remember { mutableStateOf(setOf<String>()) }
+    val context = LocalContext.current
+    val snack = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(day, ctx.partnerId, reload) {
         loading = true
         runCatching {
             withContext(Dispatchers.IO) {
@@ -65,6 +74,9 @@ fun MyDeliveries(ctx: ModuleContext) {
     }
     fun kes(v: Double) = "KES " + "%,.0f".format(v)
     val orders = data?.optJSONArray("orders").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) } }
+    // today's open orders of this login: "On my way" sends the customer one SMS with the tracking link
+    val open = data?.optJSONArray("open").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) } }
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -88,6 +100,40 @@ fun MyDeliveries(ctx: ModuleContext) {
                     Stat("Not paid", kes(d.optDouble("unpaid", 0.0)), warn = d.optDouble("unpaid", 0.0) > 0)
                 }
             }
+            if (open.isNotEmpty()) item {
+                Text("To deliver", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary)
+            }
+        }
+        items(open, key = { "open-" + it.optString("id") }) { o ->
+            val id = o.optString("id")
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AjiriwaColors.Surface).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(o.optString("customer"), fontWeight = FontWeight.SemiBold, color = AjiriwaColors.TextPrimary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(kes(o.optDouble("amount", 0.0)), fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary)
+                }
+                val what = o.optJSONArray("items").let { a ->
+                    if (a == null) "" else (0 until a.length()).joinToString(", ") { i -> a.getJSONObject(i).let { "${it.opt("quantity") ?: 1} x ${it.optString("name")}" } }
+                }
+                if (what.isNotBlank()) Text(what, fontSize = 12.sp, color = AjiriwaColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                OnMyWayButton(
+                    o.optString("on_my_way_at").takeIf { it.isNotBlank() && it != "null" }, id in busy,
+                    onClick = {
+                        busy = busy + id
+                        sendOnMyWay(context, ctx.baseUrl, ctx.headers(), ctx.partnerId, id) { ok, _, msg ->
+                            busy = busy - id
+                            if (ok) reload++
+                            scope.launch { snack.showSnackbar(msg) }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        data?.let { d ->
             if (orders.isEmpty()) item { Text("Nothing delivered by you on this day.", color = AjiriwaColors.TextSecondary) }
         }
         items(orders, key = { it.optString("id") }) { o ->
@@ -112,6 +158,8 @@ fun MyDeliveries(ctx: ModuleContext) {
                 }
             }
         }
+    }
+    SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 }
 
