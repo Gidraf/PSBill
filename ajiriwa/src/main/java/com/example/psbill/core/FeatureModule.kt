@@ -58,6 +58,9 @@ abstract class FeatureModule {
 
     /** Phone data this module can upload on request (SMS, calls, contacts…); see [DeviceAgent]. */
     open val syncStreams: List<SyncStream> get() = emptyList()
+
+    /** Server data this module can write back onto the phone (restore after a lost / new phone); see [PhoneRestore]. */
+    open val restoreWriters: List<RestoreWriter> get() = emptyList()
 }
 
 /** Nav keys served by compiled feature modules. */

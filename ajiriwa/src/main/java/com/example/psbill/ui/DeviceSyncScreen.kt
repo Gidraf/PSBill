@@ -192,6 +192,7 @@ private fun ThisPhone(ctx: ModuleContext) {
     var pending by remember { mutableStateOf(JSONObject()) }
     var busy by remember { mutableStateOf(false) }
     var showClear by remember { mutableStateOf(false) }
+    var showRestore by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     val dev = st.device
     val perms = remember(tick) { DeviceAgent.permissions(context) }
@@ -269,6 +270,31 @@ private fun ThisPhone(ctx: ModuleContext) {
                     OutlinedButton(onClick = { requestSync(true) }, enabled = !busy && st.runningRequestId == null) { Text("Full resync") }
                 }
                 TextButton(onClick = { showClear = true }) { Text("Clear synced data & resync…", color = AjiriwaColors.Danger) }
+                if (com.example.psbill.core.PhoneRestore.supported() && !ctx.isAttendant) {
+                    TextButton(onClick = { showRestore = true }) { Text("Restore data to this phone…") }
+                }
+            }
+        }
+
+        // a restore in progress / waiting for the user (permission, SMS app)
+        val restoreReq = dev?.optJSONObject("open_request")?.takeIf { it.optString("reason") == "RESTORE" }
+        val waitingHere = com.example.psbill.core.PhoneRestore.saved(context) != null
+        if (restoreReq != null || waitingHere) item {
+            Panel {
+                Text("Restoring business data", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
+                restoreReq?.optJSONObject("result")?.let { r ->
+                    r.keys().forEach { k ->
+                        val s = r.optJSONObject(k) ?: return@forEach
+                        Text("${RESTORE_LABELS[k] ?: k}: ${s.optInt("written")} restored" +
+                            (if (s.optInt("total") > 0) " of ${s.optInt("total")}" else "") + " · ${s.optString("state")}",
+                            color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+                    }
+                }
+                restoreReq?.optString("error")?.takeIf { it.isNotBlank() && it != "null" }?.let {
+                    Text(it, color = AjiriwaColors.Warning, fontSize = 12.sp)
+                }
+                Button(onClick = { context.startActivity(Intent(context, com.example.psbill.core.RestoreActivity::class.java)) },
+                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent)) { Text("Open restore") }
             }
         }
 
@@ -348,6 +374,92 @@ private fun ThisPhone(ctx: ModuleContext) {
     }
 
     if (showClear) ClearDialog(ctx, thisDeviceId = dev?.optString("id")) { showClear = false }
+    if (showRestore) RestoreDialog(ctx, thisDeviceId = dev?.optString("id")) { showRestore = false }
+}
+
+private val RESTORE_LABELS = linkedMapOf("contacts" to "Contacts", "sms" to "SMS", "mpesa" to "M-Pesa SMS", "calls" to "Call history")
+
+/** Owner: put the business's contacts / SMS / M-Pesa / calls from the server on THIS phone (lost or new phone). */
+@Composable
+private fun RestoreDialog(ctx: ModuleContext, thisDeviceId: String?, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picked = remember { mutableStateMapOf("contacts" to true, "sms" to true, "mpesa" to true, "calls" to true) }
+    var phones by remember { mutableStateOf(listOf<JSONObject>()) }
+    var from by remember { mutableStateOf<String?>(null) }
+    var days by remember { mutableIntStateOf(0) }
+    var counts by remember { mutableStateOf<JSONObject?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        runCatching { api(context, "/api/v1/mobile/${ctx.partnerId}/devices") }
+            .onSuccess { r -> phones = r.optJSONArray("items").objects().filter { it.optString("id") != thisDeviceId } }
+    }
+    val streams = picked.filterValues { it }.keys.toList()
+    val since = if (days > 0) daysAgo(days) else null
+    LaunchedEffect(streams.joinToString(), from, since) {
+        counts = null
+        if (streams.isEmpty()) return@LaunchedEffect
+        val q = buildString {
+            append("/api/v1/mobile/${ctx.partnerId}/restore/preview?streams=${streams.joinToString(",")}")
+            from?.let { append("&from_device_id=").append(URLEncoder.encode(it, "UTF-8")) }
+            since?.let { append("&since=$it") }
+        }
+        runCatching { api(context, q) }.onSuccess { counts = it.optJSONObject("counts") }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Restore data to this phone") },
+        text = {
+            Column(Modifier.verticalScrollCompat()) {
+                Text("Copies the business's records from the server onto this phone, e.g. after a lost or new phone. " +
+                    "Anything already on the phone is skipped, nothing is sent to customers.", fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                RESTORE_LABELS.forEach { (k, label) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { picked[k] = !(picked[k] ?: false) }) {
+                        Checkbox(checked = picked[k] == true, onCheckedChange = { picked[k] = it })
+                        Text(label + (counts?.takeIf { it.has(k) }?.let { " (${it.optInt(k)})" } ?: ""), fontSize = 14.sp)
+                    }
+                }
+                Text("From", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("All phones", from == null) { from = null }
+                    phones.forEach { p -> Pill(p.optString("name"), from == p.optString("id")) { from = p.optString("id") } }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Messages and calls since", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "All time", 30 to "30 days", 90 to "90 days", 365 to "1 year").forEach { (d, l) -> Pill(l, days == d) { days = d } }
+                }
+                if (picked["sms"] == true || picked["mpesa"] == true) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("For SMS the phone asks to make Ajiriwa the SMS app for a moment (Android allows only the SMS app to add messages).",
+                        color = AjiriwaColors.Warning, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && streams.isNotEmpty() && thisDeviceId != null, onClick = {
+                busy = true
+                scope.launch {
+                    val body = JSONObject().apply {
+                        put("streams", JSONArray(streams))
+                        from?.let { put("from_device_id", it) }
+                        since?.let { put("since", it) }
+                    }
+                    runCatching { api(context, "/api/v1/mobile/${ctx.partnerId}/devices/$thisDeviceId/restore", body) }
+                        .onSuccess {
+                            DeviceAgent.kick(context)
+                            context.startActivity(Intent(context, com.example.psbill.core.RestoreActivity::class.java))
+                            onClose()
+                        }
+                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                    busy = false
+                }
+            }) { Text("Restore") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
 }
 
 @Composable

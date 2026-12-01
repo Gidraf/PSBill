@@ -185,6 +185,10 @@ object DeviceAgent {
         put("location", granted(context, Manifest.permission.ACCESS_FINE_LOCATION) || granted(context, Manifest.permission.ACCESS_COARSE_LOCATION))
         put("background_location", Build.VERSION.SDK_INT < 29 || granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
         put("notifications", Build.VERSION.SDK_INT < 33 || granted(context, Manifest.permission.POST_NOTIFICATIONS))
+        put("write_contacts", granted(context, Manifest.permission.WRITE_CONTACTS))
+        put("write_calls", granted(context, Manifest.permission.WRITE_CALL_LOG))
+        // restore = this build can put server data back on the phone (the server refuses to start one otherwise)
+        PhoneRestore.capabilities(context).let { c -> c.keys().forEach { k -> put(k, c.optBoolean(k)) } }
     }
 
     private fun network(context: Context): String = try {
@@ -249,7 +253,7 @@ object DeviceAgent {
         }
     }
 
-    private fun ack(context: Context, id: String, status: String, result: JSONObject? = null, error: String? = null) {
+    internal fun ack(context: Context, id: String, status: String, result: JSONObject? = null, error: String? = null) {
         runCatching {
             PhoneApi.request(context, "/api/v1/mobile/ack", JSONObject().apply {
                 put("acks", JSONArray().put(JSONObject().apply {
@@ -265,6 +269,7 @@ object DeviceAgent {
 
     /** Accept a server request, upload each asked stream, report counts. Blocking. */
     private fun runRequest(context: Context, req: JSONObject) {
+        if (req.optString("reason") == "RESTORE") return runRestore(context, req)
         val id = req.optString("id")
         val full = req.optBoolean("full", false)
         val wanted = req.optJSONArray("streams")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: ALL_STREAMS
@@ -289,6 +294,31 @@ object DeviceAgent {
         val summary = if (errors.isEmpty()) "Synced: " + todo.joinToString { "${it.label} ${result.optInt(it.key)}" } else errors.joinToString("; ")
         _state.value = _state.value.copy(runningRequestId = null, runningStreams = emptyList(), lastResult = summary)
     }
+
+    /** Server -> phone: put contacts / SMS / M-Pesa / calls back on this phone (see [PhoneRestore]). Blocking. */
+    fun runRestore(context: Context, req: JSONObject) {
+        val id = req.optString("id")
+        if (id.isBlank()) return
+        val keys = req.optJSONArray("streams")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        _state.value = _state.value.copy(runningRequestId = id, runningStreams = keys, progress = keys.associateWith { "restoring…" })
+        try {
+            PhoneRestore.run(context, req) { status, result, error -> ack(context, id, status, result, error) }
+        } catch (e: Exception) {
+            Log.w(TAG, "restore failed: ${e.message}")
+            ack(context, id, "FAILED", null, e.message)
+        } finally {
+            val ui = PhoneRestore.ui.value
+            val summary = ui.streams.entries.joinToString { (k, v) -> "${STREAM_NAMES[k] ?: k} ${v.optInt("written")} restored" }
+            _state.value = _state.value.copy(runningRequestId = null, runningStreams = emptyList(), progress = emptyMap(),
+                lastResult = when {
+                    ui.blockers.isNotEmpty() -> "Restore waiting: " + ui.blockers.joinToString("; ") { it.message }
+                    ui.error != null -> "Restore: ${ui.error}"
+                    else -> "Restore done: $summary"
+                })
+        }
+    }
+
+    private val STREAM_NAMES = mapOf("contacts" to "Contacts", "sms" to "SMS", "mpesa" to "M-Pesa", "calls" to "Calls")
 
     private val catchingUp = AtomicBoolean(false)
     private var lastCatchUp = 0L

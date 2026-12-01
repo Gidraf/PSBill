@@ -48,6 +48,7 @@ object SmsFeature : FeatureModule() {
     override val slug = "sms"
     override val nav = NavModule("sms", "SMS Engine", Icons.Filled.Email, order = 30)
     override val syncStreams get() = SmsSync.streams
+    override val restoreWriters get() = SmsRestore.writers
 
     private val http by lazy { com.example.psbill.core.ActivityLog.client }
 

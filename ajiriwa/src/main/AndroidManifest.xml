@@ -55,6 +55,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Restore business data from the server (core/PhoneRestore.kt): permissions + temporary SMS app -->
+        <activity
+            android:name=".core.RestoreActivity"
+            android:exported="false"
+            android:label="Restore data" />
+
         <!-- Launcher mode: off by default, switched on from Apps -> "Use Ajiriwa as the home screen" -->
         <activity-alias
             android:name=".LauncherAlias"
