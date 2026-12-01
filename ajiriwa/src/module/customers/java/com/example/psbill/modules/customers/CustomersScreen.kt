@@ -366,6 +366,7 @@ private fun CustomerEditor(
                 )
             }
             error?.let { Text(it, color = AjiriwaColors.Danger, fontSize = 13.sp) }
+            if (!isNew) com.example.psbill.ui.FeedbackRating(base, headers, partnerId, customerId = customer!!.str("id"))
             Field("Phone", phone, { phone = it }, enabled = isNew, keyboard = KeyboardType.Phone)
             Field("First name", fields["first_name"].orEmpty(), { fields["first_name"] = it }, caps = KeyboardCapitalization.Words)
             Field("Last name", fields["last_name"].orEmpty(), { fields["last_name"] = it }, caps = KeyboardCapitalization.Words)

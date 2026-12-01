@@ -22,7 +22,7 @@ object StaffAlertNotifier {
     /** Which app screen fixes this alert. */
     fun screenFor(kind: String?): String = when (kind) {
         "SMS_UNSENT" -> "sms"
-        "VALUE_PLAN_DELIVER" -> "orders"
+        "VALUE_PLAN_DELIVER", "BAD_FEEDBACK" -> "orders"
         "VALUE_APPROVE", "VALUE_REPLY", "VALUE_REWARD", "VALUE_PLAN_SIGNED", "SAVE_CONTACTS" -> "customers"
         else -> if (kind?.startsWith("WA_") == true) "overview" else "stock"
     }

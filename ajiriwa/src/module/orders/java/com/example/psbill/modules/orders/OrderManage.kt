@@ -106,6 +106,8 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
                     listOf("Items", "Payment", "Schedule", "Cancel").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 12.sp) }) }
                 }
                 Text("Status: $status · KSh ${d.optString("amount")}", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                // the customer's rating of this order (link / SMS / WhatsApp reply), drawn only when there is one
+                com.example.psbill.ui.FeedbackRating(base, headers, d.optString("partner_id"), orderId = orderId)
                 if (editable && (d.optJSONArray("item")?.length() ?: 0) > 0) {
                     // One tap: the customer paid this order in cash -> paid + delivered (cash_sale with order_id)
                     Button(enabled = !busy, onClick = {

@@ -29,12 +29,16 @@ object OrdersFeature : FeatureModule() {
         androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
             androidx.compose.material3.TabRow(selectedTabIndex = tab, containerColor = com.example.psbill.ui.theme.AjiriwaColors.Canvas,
                 contentColor = com.example.psbill.ui.theme.AjiriwaColors.Primary) {
-                listOf("Orders", "My deliveries").forEachIndexed { i, t ->
+                listOf("Orders", "My deliveries", "Feedback").forEachIndexed { i, t ->
                     androidx.compose.material3.Tab(selected = tab == i, onClick = { tab = i }, text = { androidx.compose.material3.Text(t) })
                 }
             }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()) {
-                if (tab == 0) OrdersScreen(ctx.server, ctx.headers, partnerId = ctx.partnerId) else MyDeliveries(ctx)
+                when (tab) {
+                    0 -> OrdersScreen(ctx.server, ctx.headers, partnerId = ctx.partnerId)
+                    1 -> MyDeliveries(ctx)
+                    else -> com.example.psbill.ui.FeedbackScreen(ctx.baseUrl, ctx.headers, ctx.partnerId)
+                }
             }
         }
     }

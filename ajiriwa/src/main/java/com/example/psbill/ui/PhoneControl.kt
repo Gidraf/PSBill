@@ -128,6 +128,7 @@ private fun lookOf(kind: String): AlertLook = when {
     kind == "SAVE_CONTACTS" -> AlertLook("👤", "Save the contacts", "customers")
     kind == "NEGATIVE_STOCK" -> AlertLook("⚠️", "Fix the stock", "stock")
     kind == "DAILY_CLOSE" -> AlertLook("💵", "Count the cash", "stock")
+    kind == "BAD_FEEDBACK" -> AlertLook("⭐", "Call the customer back", "orders")
     kind == "VALUE_PLAN_DELIVER" -> AlertLook("🚚", "See deliveries", "orders")
     kind == "VALUE_APPROVE" || kind == "VALUE_REPLY" -> AlertLook("💬", "Check messages", "customers")
     kind == "VALUE_REWARD" -> AlertLook("🎁", "Give the reward", "customers")
