@@ -1212,7 +1212,9 @@ class MainActivity : ComponentActivity() {
                             serverDomain = serverDomain,
                             onServerDomainChange = { serverDomain = normalizeServerHost(it) },
                             onSaveServer = { saveSettings() },
-                            onLogout = doLogout
+                            onLogout = doLogout,
+                            getHeaders = getHeaders,
+                            owner = staffRole != "attendant"
                         )
                         else -> com.example.psbill.ui.screens.ComingSoonScreen(
                             drawerItems.firstOrNull { it.key == selectedKey }?.title ?: "Module"
@@ -2034,7 +2036,9 @@ class MainActivity : ComponentActivity() {
         onLogout: () -> Unit,
         serverDomain: String = "",
         onServerDomainChange: (String) -> Unit = {},
-        onSaveServer: () -> Unit = {}
+        onSaveServer: () -> Unit = {},
+        getHeaders: (() -> okhttp3.Headers)? = null,
+        owner: Boolean = false
     ) {
         val context = LocalContext.current
         var editableServer by remember { mutableStateOf(serverDomain) }
@@ -2087,6 +2091,10 @@ class MainActivity : ComponentActivity() {
                         Text("Lounge ID: $partner", color = Color.White, fontSize = 14.sp)
                     }
                 }
+            }
+
+            if (getHeaders != null && partner.isNotBlank()) {
+                item { com.example.psbill.ui.AutomaticFeaturesCard(serverDomain, partner, getHeaders, owner) }
             }
 
             item {
