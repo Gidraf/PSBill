@@ -28,7 +28,10 @@ object ActivityLog {
 
     @Volatile private var app: Context? = null
 
-    fun init(context: Context) { if (app == null) app = context.applicationContext }
+    fun init(context: Context) {
+        if (app == null) app = context.applicationContext
+        Branches.init(context)
+    }
 
     val stream = object : SyncStream {
         override val key = "activity"
@@ -148,6 +151,7 @@ object ActivityLog {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
+            .addInterceptor(Branches.interceptor)
             .addInterceptor(interceptor)
             .build()
     }
