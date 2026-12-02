@@ -344,7 +344,15 @@ private fun ThisPhone(ctx: ModuleContext) {
             }
         }
 
-        item {
+        // owner build (personal phone): nothing is read from this phone, so no SMS / calls / contacts / location rows
+        if (com.example.psbill.core.AppVariant.isOwner) item {
+            Panel {
+                Text("Owner app", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
+                Text("This app reads nothing from this phone: no SMS, call log, contacts or location. Sales, M-Pesa, calls " +
+                    "and routes come from your business phones.", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+            }
+        }
+        if (!com.example.psbill.core.AppVariant.isOwner) item {
             Panel {
                 Text("What this phone syncs", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
                 Text("Switch off anything personal. Changes apply on the web too.", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
