@@ -16,6 +16,7 @@ Only the Python standard library is used. Settings come from the environment
 BUILDER_NAME, IMAGE, VERSION_OFFSET, VERSION_PREFIX, AUTO_APPS, PRESET_EVERY_HOURS, STATE_DIR.
 """
 import collections
+import hashlib
 import json
 import os
 import re
@@ -323,7 +324,8 @@ def run_job(job):
         progress(jid, "Uploading", list(tail)[-60:])
         subject = git("log", "-1", "--pretty=%s")[:300]
         status, res = upload(jid, apk, {"version_code": code, "version_name": name, "git_commit": commit,
-                                        "notes": subject, "log": "\n".join(list(tail)[-60:])})
+                                        "notes": subject, "variant": variant,
+                                        "log": "\n".join(list(tail)[-60:])})
         if status >= 300:
             raise RuntimeError(f"upload refused: {res.get('error') or status}")
         log(f"job {jid}: {app} {variant} v{name} ready ({modules or 'all'})")
@@ -396,7 +398,29 @@ def auto_preset_builds(head):
         f.write(f"{head} {time.time()}")
 
 
+_SELF_HASH = None
+
+
+def _self_hash():
+    try:
+        with open(os.path.abspath(__file__), "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def restart_if_changed():
+    """A build checks out the latest main, which may carry a newer builder_agent.py: run that one
+    (before this, a new agent needed a hand restart on the build server)."""
+    now = _self_hash()
+    if _SELF_HASH and now and now != _SELF_HASH:
+        log("builder_agent.py changed on main: restarting with the new code")
+        os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
+
+
 def main():
+    global _SELF_HASH
+    _SELF_HASH = _self_hash()
     if not TOKEN:
         sys.exit("BUILDER_TOKEN is not set (run setup.sh)")
     os.makedirs(STATE_DIR, exist_ok=True)
@@ -411,12 +435,14 @@ def main():
                 if AUTO_APPS:
                     auto_builds(state["head"])
                     auto_preset_builds(state["head"])
-            status, job = api("/api/v1/app-builds/worker/claim", {"name": NAME})
+            # variants=True: this agent passes -P<app>.variant, so CVPAP may hand it owner builds
+            status, job = api("/api/v1/app-builds/worker/claim", {"name": NAME, "variants": True})
             if status == 200 and job.get("id"):
                 state["busy"] = True
                 log(f"job {job['id']}: {job['app']} {job.get('modules')}")
                 run_job(job)
                 state["busy"] = False
+                restart_if_changed()
                 continue
         except Exception as e:
             log("loop error:", e)
