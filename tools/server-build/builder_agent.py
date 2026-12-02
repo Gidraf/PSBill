@@ -41,6 +41,8 @@ IMAGE = os.environ.get("IMAGE", "psbill-android-builder")
 VERSION_OFFSET = int(os.environ.get("VERSION_OFFSET", "100"))
 VERSION_PREFIX = os.environ.get("VERSION_PREFIX", "1")
 AUTO_APPS = os.environ.get("AUTO_APPS", "ajiriwa psbill tv").split()
+# apps built twice: attendant (business phone, SMS/calls/GPS) and owner (no sensitive permission)
+VARIANT_APPS = {"ajiriwa"}
 # Per-business-type preset builds (list from CVPAP, e.g. Ajiriwa for CV / shop / housing): built after
 # the full builds, at most once per this many hours so the builder is not busy all day. 0 = never.
 PRESET_EVERY_HOURS = float(os.environ.get("PRESET_EVERY_HOURS", "24"))
@@ -258,6 +260,10 @@ def run_job(job):
         build_winagent(job)
         return
     modules = ",".join(job.get("modules") or [])
+    # attendant (default) | owner: the owner build of ajiriwa has no sensitive Android permission
+    variant = job.get("variant") or "attendant"
+    if variant not in ("attendant", "owner"):
+        variant = "attendant"
     tail = collections.deque(maxlen=120)
     tmp = tempfile.mkdtemp(prefix="apk-sign-")
     os.chmod(tmp, 0o700)
@@ -267,7 +273,7 @@ def run_job(job):
         commit, code = checkout_latest()
         ensure_image(jid, tail)
         name = f"{VERSION_PREFIX}.{code}"
-        progress(jid, f"Building v{name} ({modules or 'all modules'})", commit=commit)
+        progress(jid, f"Building v{name} {variant if app in VARIANT_APPS else ''} ({modules or 'all modules'})", commit=commit)
 
         status, sig = api("/api/v1/app-builds/worker/signing")
         if status != 200:
@@ -278,6 +284,8 @@ def run_job(job):
         os.chmod(ks_path, 0o600)
 
         mod_flag = f"-P{app}.modules={modules}" if modules else ""
+        if app in VARIANT_APPS:
+            mod_flag += f" -P{app}.variant={variant}"
         inner = (
             "set -e\n"
             "printf 'sdk.dir=/opt/android-sdk\\n' > local.properties\n"
@@ -318,7 +326,7 @@ def run_job(job):
                                         "notes": subject, "log": "\n".join(list(tail)[-60:])})
         if status >= 300:
             raise RuntimeError(f"upload refused: {res.get('error') or status}")
-        log(f"job {jid}: {app} v{name} ready ({modules or 'all'})")
+        log(f"job {jid}: {app} {variant} v{name} ready ({modules or 'all'})")
     except Exception as e:
         log(f"job {jid} failed: {e}")
         try:
@@ -347,14 +355,15 @@ def auto_builds(head):
         return
     ok = True
     for app in AUTO_APPS:
-        # name the commit: the heartbeat may not have reported it yet, and CVPAP would answer with the old build
-        try:
-            status, res = api("/api/v1/app-builds/worker/jobs", {"app": app, "modules": "all", "reason": "AUTO",
-                                                                 "head_commit": head})
-        except Exception as e:
-            status, res = 0, {"error": str(e)}
-        ok = ok and status == 200
-        log(f"auto build {app}: {res.get('status', status)}")
+        for variant in (("attendant", "owner") if app in VARIANT_APPS else ("attendant",)):
+            # name the commit: the heartbeat may not have reported it yet, and CVPAP would answer with the old build
+            try:
+                status, res = api("/api/v1/app-builds/worker/jobs", {"app": app, "modules": "all", "reason": "AUTO",
+                                                                     "variant": variant, "head_commit": head})
+            except Exception as e:
+                status, res = 0, {"error": str(e)}
+            ok = ok and status == 200
+            log(f"auto build {app} {variant}: {res.get('status', status)}")
     if not ok:   # CVPAP restarting (deploy = 502): try again on the next fetch instead of skipping this commit
         log("auto builds not all queued; retrying next round")
         return
@@ -380,8 +389,9 @@ def auto_preset_builds(head):
         return
     for p in res.get("items") or []:
         status, job = api("/api/v1/app-builds/worker/jobs",
-                          {"app": p["app"], "modules": p["modules"], "reason": "AUTO", "head_commit": head})
-        log(f"preset build {p['app']} {','.join(p.get('business_types') or [])}: {job.get('status', status)}")
+                          {"app": p["app"], "modules": p["modules"], "reason": "AUTO",
+                           "variant": p.get("variant") or "attendant", "head_commit": head})
+        log(f"preset build {p['app']} {p.get('variant') or 'attendant'} {','.join(p.get('business_types') or [])}: {job.get('status', status)}")
     with open(marker, "w") as f:
         f.write(f"{head} {time.time()}")
 
