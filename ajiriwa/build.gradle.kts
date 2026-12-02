@@ -167,12 +167,13 @@ dependencies {
     implementation("androidx.camera:camera-view:1.3.1")
     implementation("com.google.mlkit:barcode-scanning:17.2.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    // shared UI (shell, board, kit, meters) uses the extended icons in every build, not only with properties
+    implementation("androidx.compose.material:material-icons-extended")
     
     // Properties module: photos + OpenStreetMap map/route
     if ("properties" in enabledModules) {
         implementation("io.coil-kt:coil-compose:2.7.0")
         implementation("org.osmdroid:osmdroid-android:6.1.20")
-        implementation("androidx.compose.material:material-icons-extended")
     }
 
     testImplementation(libs.junit)
