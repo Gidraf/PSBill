@@ -46,18 +46,29 @@ object AppUpdater {
     private val _state = MutableStateFlow(UpdateState())
     val state: StateFlow<UpdateState> = _state
 
-    private fun file(context: Context, code: Long) = File(File(context.cacheDir, "updates").apply { mkdirs() }, "update-$code.apk")
+    // both builds of one commit share the version code: the file name carries the variant
+    private fun file(context: Context, hint: JSONObject) =
+        File(File(context.cacheDir, "updates").apply { mkdirs() }, "update-${hint.optLong("version_code")}-${hint.optString("variant")}.apk")
+
+    /** A newer build, or the same build of the other variant (an owner moved off the attendant app
+     *  - with its SMS / call log / location permissions - or the business phone back onto it). */
+    private fun worthInstalling(context: Context, hint: JSONObject): Boolean {
+        val code = hint.optLong("version_code")
+        val installed = DeviceAgent.installedVersionCode(context)
+        val variant = hint.optString("variant")
+        return code > installed || (code == installed && variant.isNotBlank() && variant != AppVariant.name)
+    }
 
     /** Load the remembered offer (call at app start). Drops it once this build is installed. */
     fun restore(context: Context) {
         val hint = DeviceIdentity.prefs(context).getString(PREF, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (hint == null || hint.optLong("version_code") <= DeviceAgent.installedVersionCode(context)) {
+        if (hint == null || !worthInstalling(context, hint)) {
             DeviceIdentity.prefs(context).edit().remove(PREF).apply()
             File(context.cacheDir, "updates").listFiles()?.forEach { it.delete() }
             _state.value = UpdateState()
             return
         }
-        val f = file(context, hint.optLong("version_code"))
+        val f = file(context, hint)
         _state.value = _state.value.copy(hint = hint, ready = f.exists() && verify(f, hint.optString("sha256")))
     }
 
@@ -107,12 +118,12 @@ object AppUpdater {
     /** From the heartbeat / [checkNow]. Null = nothing newer (clears a stale offer). */
     fun onHint(context: Context, hint: JSONObject?) {
         val p = DeviceIdentity.prefs(context)
-        if (hint == null || hint.optLong("version_code") <= DeviceAgent.installedVersionCode(context)) {
+        if (hint == null || !worthInstalling(context, hint)) {
             if (_state.value.hint != null) { p.edit().remove(PREF).apply(); _state.value = UpdateState() }
             return
         }
         p.edit().putString(PREF, hint.toString()).apply()
-        val f = file(context, hint.optLong("version_code"))
+        val f = file(context, hint)
         val ready = f.exists() && verify(f, hint.optString("sha256"))
         _state.value = _state.value.copy(hint = hint, ready = ready)
         if (!ready && (hint.optBoolean("auto_download", true) || hint.optBoolean("mandatory"))) download(context)
@@ -137,7 +148,7 @@ object AppUpdater {
         io.execute {
             try {
                 val code = hint.optLong("version_code")
-                val out = file(app, code)
+                val out = file(app, hint)
                 val tmp = File(out.path + ".part")
                 val req = Request.Builder().url(hint.optString("url")).build()
                 PhoneApi.http.newCall(req).execute().use { r ->
@@ -180,7 +191,7 @@ object AppUpdater {
     /** Hand the verified APK to the system installer (it asks the user to confirm). */
     fun install(context: Context) {
         val hint = _state.value.hint ?: return
-        val f = file(context, hint.optLong("version_code"))
+        val f = file(context, hint)
         if (!f.exists()) { download(context); return }
         val app = context.applicationContext
         _state.value = _state.value.copy(installing = true, error = null)
