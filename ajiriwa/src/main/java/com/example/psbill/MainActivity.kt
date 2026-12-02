@@ -1,5 +1,6 @@
 package com.example.psbill
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.Manifest
@@ -274,6 +275,7 @@ class MainActivity : ComponentActivity() {
 
         com.example.psbill.core.ActivityLog.init(this)
         com.example.psbill.core.AppUpdater.restore(this)
+        com.example.psbill.ui.theme.ThemePrefs.load(this)
         openFromIntent(intent)
 
         setContent {
@@ -365,6 +367,8 @@ class MainActivity : ComponentActivity() {
         val arcadeAgent = remember(userJson) { com.example.psbill.core.Permissions.isArcadeAgent(userJson) }
         var selectedKey by remember { mutableStateOf("overview") }  // Ajiriwa Client: Dashboard is home
         var permissionsJson by remember { mutableStateOf("") }   // {"modules":[...]} like the web
+        // water refill shop (GET /water-setup/<pid> is_water): Today + Day board, like the web's water menu; kept for offline starts
+        var isWaterShop by remember { mutableStateOf(getSharedPreferences("AttenderPrefs", Context.MODE_PRIVATE).getBoolean("is_water", false)) }
         var arcadeSub by remember { mutableStateOf("screens") }   // sub-nav inside Gaming Arcade
 
         val devices = remember { mutableStateListOf<JSONObject>() }
@@ -422,6 +426,8 @@ class MainActivity : ComponentActivity() {
             },
             navigateTo = { key -> selectedKey = key },
             staffRole = staffRole,
+            modules = com.example.psbill.core.Permissions.allowedModules(permissionsJson),
+            isWater = isWaterShop,
         )
 
         val saveSettings = {
@@ -456,6 +462,20 @@ class MainActivity : ComponentActivity() {
                     val slugs = com.example.psbill.core.Permissions.parseModulesResponse(body)
                     val json = JSONObject().put("modules", JSONArray(slugs.toList())).toString()
                     runOnUiThread { permissionsJson = json }
+                }
+            })
+        }
+
+        LaunchedEffect(authToken, partnerId) {
+            if (authToken.isEmpty() || partnerId.isEmpty()) return@LaunchedEffect
+            val req = Request.Builder().url("${apiBaseUrl(serverDomain)}/api/v1/water-setup/$partnerId").headers(getHeaders()).build()
+            client.newCall(req).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {}
+                override fun onResponse(call: Call, response: Response) {
+                    val water = response.use { r -> if (r.isSuccessful) runCatching { JSONObject(r.body?.string().orEmpty()).optBoolean("is_water", false) }.getOrNull() else null }
+                        ?: return
+                    getSharedPreferences("AttenderPrefs", Context.MODE_PRIVATE).edit().putBoolean("is_water", water).apply()
+                    runOnUiThread { isWaterShop = water }
                 }
             })
         }
@@ -1041,10 +1061,15 @@ class MainActivity : ComponentActivity() {
             val effectiveAllowed = if (arcadeAgent || isAdminUser) allowedModules + "kiosk" else allowedModules
             val drawerItems = com.example.psbill.core.AppModules.partnerVisible(effectiveAllowed, canSendSms)
                 .filter { staffRole != "attendant" || it.key in com.example.psbill.core.AppModules.attendantKeys }
+                // web parity: Today + Day board only for water shops (where Today replaces the Dashboard), owner screens only for owners
+                .filter { it.key !in com.example.psbill.core.AppModules.waterOnlyKeys || isWaterShop }
+                .filter { !(isWaterShop && it.key == "overview") }
+                .filter { it.key !in com.example.psbill.core.AppModules.ownerOnlyKeys || staffRole != "attendant" }
+            val bottomKeys = com.example.psbill.core.AppModules.bottomKeys(drawerItems, staffRole == "attendant")
             // The home screen may not be compiled in (or not enabled for this partner). Attendants start on their tanks.
             LaunchedEffect(drawerItems.map { it.key }) {
-                if (drawerItems.isNotEmpty() && drawerItems.none { it.key == selectedKey } && selectedKey != "settings") {
-                    selectedKey = drawerItems.firstOrNull { staffRole == "attendant" && it.key == "stock" }?.key ?: drawerItems.first().key
+                if (drawerItems.isNotEmpty() && drawerItems.none { it.key == selectedKey } && selectedKey != "settings" && selectedKey != com.example.psbill.ui.MORE_KEY) {
+                    selectedKey = bottomKeys.firstOrNull() ?: drawerItems.first().key
                 }
             }
             val roleLabel = when {
@@ -1060,6 +1085,7 @@ class MainActivity : ComponentActivity() {
             }
             val doLogout: () -> Unit = {
                 com.example.psbill.core.ActivityLog.log("logout", context = context)
+                com.example.psbill.core.ApiCache.clear(context)
                 com.example.psbill.core.CompiledModules.features.forEach { runCatching { it.onLogout(context) } }
                 com.example.psbill.core.DeviceAgent.onLogout(context)
                 authToken = ""
@@ -1076,10 +1102,11 @@ class MainActivity : ComponentActivity() {
             }
             // always-on phone agent: continuous location + sync heartbeat
             com.example.psbill.ui.DeviceAgentEffects(moduleCtx)
-            com.example.psbill.ui.AppScaffold(
+            com.example.psbill.ui.AppShell(
                 brandName = displayName,
                 subtitle = roleLabel,
                 items = drawerItems,
+                bottomKeys = bottomKeys,
                 selectedKey = selectedKey,
                 onSelect = { key -> selectedKey = key },
                 onLogout = doLogout,
@@ -1206,6 +1233,13 @@ class MainActivity : ComponentActivity() {
                             com.example.psbill.core.CompiledModules.feature(selectedKey)?.Content(moduleCtx)
                         "wifi" -> if (com.example.psbill.core.CompiledModules.has("wifi")) WifiBillingTab(serverDomain, getHeaders)
                         "device_sync" -> com.example.psbill.ui.DeviceSyncScreen(moduleCtx)
+                        "today" -> com.example.psbill.ui.screens.TodayScreen(moduleCtx)
+                        "board" -> com.example.psbill.ui.screens.BoardScreen(moduleCtx)
+                        "inbox" -> com.example.psbill.ui.screens.InboxScreen(moduleCtx)
+                        "usage" -> com.example.psbill.ui.screens.UsageScreen(moduleCtx)
+                        "staff" -> com.example.psbill.ui.screens.StaffScreen(moduleCtx)
+                        "billing" -> com.example.psbill.ui.screens.BillingScreen(moduleCtx)
+                        "business" -> com.example.psbill.ui.screens.BusinessSettingsScreen(moduleCtx)
                         "apps" -> com.example.psbill.ui.AppsScreen(owner = staffRole != "attendant")
                         "settings" -> SettingsTab(
                             partner = partnerId,
@@ -2122,7 +2156,7 @@ class MainActivity : ComponentActivity() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0B0F19))
+                .background(com.example.psbill.ui.theme.AjiriwaColors.Canvas)
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -2134,33 +2168,25 @@ class MainActivity : ComponentActivity() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(
-                    text = "PlayGate",
-                    color = Color(0xFF00E676),
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Text(
-                    text = "Session Control",
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                val appName = androidx.compose.ui.res.stringResource(R.string.app_name)
+                Box(
+                    Modifier.size(72.dp).clip(RoundedCornerShape(22.dp))
+                        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(
+                            com.example.psbill.ui.theme.AjiriwaColors.PrimaryAccent, com.example.psbill.ui.theme.AjiriwaColors.Secondary))),
+                    contentAlignment = Alignment.Center,
+                ) { Text(appName.take(1).uppercase(), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold) }
+                Text(appName, style = MaterialTheme.typography.headlineMedium, color = com.example.psbill.ui.theme.AjiriwaColors.TextPrimary)
+                Text("Sign in to run your business", style = MaterialTheme.typography.bodyMedium,
+                    color = com.example.psbill.ui.theme.AjiriwaColors.TextSecondary)
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("Email Address", color = Color.Gray) },
+                    label = { Text("Email") },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF00E676),
-                        unfocusedBorderColor = Color.Gray
-                    ),
+                    shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     singleLine = true
                 )
@@ -2168,14 +2194,9 @@ class MainActivity : ComponentActivity() {
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Password", color = Color.Gray) },
+                    label = { Text("Password") },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF00E676),
-                        unfocusedBorderColor = Color.Gray
-                    ),
+                    shape = RoundedCornerShape(14.dp),
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true
@@ -2243,35 +2264,31 @@ class MainActivity : ComponentActivity() {
                             }
                         })
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = com.example.psbill.ui.theme.AjiriwaColors.PrimaryAccent),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
                     enabled = !isLoading
                 ) {
                     if (isLoading) {
-                        CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(24.dp))
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                     } else {
-                        Text("Log In", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Sign in", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
 
                 TextButton(onClick = { showServerField = !showServerField }) {
-                    Text(if (showServerField) "Hide server settings" else "Change server", color = Color.Gray, fontSize = 12.sp)
+                    Text(if (showServerField) "Hide server settings" else "Change server", color = com.example.psbill.ui.theme.AjiriwaColors.TextMuted, fontSize = 12.sp)
                 }
 
                 if (showServerField) {
                     OutlinedTextField(
                         value = editServer,
                         onValueChange = { editServer = it },
-                        label = { Text("API Server Domain", color = Color.Gray) },
-                        placeholder = { Text("api.ajiriwa.gidraf.dev", color = Color.DarkGray) },
+                        label = { Text("API server") },
+                        placeholder = { Text("api.ajiriwa.gidraf.dev") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF00E676),
-                            unfocusedBorderColor = Color.Gray
-                        )
+                        shape = RoundedCornerShape(14.dp),
                     )
                     Button(
                         onClick = {
@@ -2279,10 +2296,10 @@ class MainActivity : ComponentActivity() {
                             prefs.edit().putString("server_domain", normalizeServerHost(editServer)).apply()
                             Toast.makeText(context, "Server saved. Restart app to apply.", Toast.LENGTH_SHORT).show()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2638)),
-                        modifier = Modifier.fillMaxWidth()
+                        colors = ButtonDefaults.filledTonalButtonColors(),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
-                        Text("Save Server Domain", color = Color.White)
+                        Text("Save server")
                     }
                 }
             }

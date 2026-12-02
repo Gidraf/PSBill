@@ -1,0 +1,124 @@
+package com.example.psbill.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.example.psbill.core.*
+import com.example.psbill.ui.components.*
+import com.example.psbill.ui.theme.AjiriwaColors
+import com.example.psbill.ui.theme.Space
+import org.json.JSONObject
+
+/**
+ * Meter readings as transactions (GET /api/v1/stock/<pid>/meter-readings?days=30, owner): each reading with the
+ * litres the meter counted, what was sold, the water / money gaps; tap one for its orders, M-Pesa and cash
+ * (GET .../meter-readings/<id>).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MeterReadingsScreen(ctx: ModuleContext) {
+    val api = remember(ctx.server, ctx.partnerId) { Api(ctx) }
+    val res = rememberResource(api, "/api/v1/stock/${ctx.partnerId}/meter-readings?days=30")
+    var open by remember { mutableStateOf<String?>(null) }
+    ResourceList(res) { r ->
+        val unit = r.obj("item").s("unit", "L")
+        r.s("message").takeIf { it.isNotBlank() }?.let { item { Banner(it) } }
+        r.obj("summary")?.let { s ->
+            item {
+                KpiRow {
+                    KpiCard("Metered", Fmt.litres(s.d("metered_litres"), unit), Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.Speed,
+                        hint = s.d("sold_litres")?.let { "sold ${Fmt.litres(it, unit)}" })
+                    val gap = s.d("unaccounted_litres")
+                    KpiCard("Not sold", Fmt.litres(gap, unit), Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.WaterDrop,
+                        accent = if ((gap ?: 0.0) > 0) AjiriwaColors.Warning else AjiriwaColors.Success,
+                        hint = s.d("money_gap")?.let { "money difference ${Fmt.kes(it)}" })
+                }
+            }
+        }
+        val periods = r.arr("periods")
+        if (periods.isEmpty()) item { EmptyNote("No readings yet", "Readings from the daily meter check show here.") }
+        items(periods, key = { it.s("id") }) { p ->
+            val gap = p.d("unaccounted_litres")
+            AppCard(onClick = { if (!p.b("baseline")) open = p.s("id") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${p.d("prev_reading")?.let { Fmt.num(it, 2) } ?: "—"} → ${Fmt.num(p.d("reading"), 2)}",
+                            style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
+                        Text(Fmt.dateTime(p.s("taken_at")) + (p.s("recorded_by_name").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                    }
+                    when {
+                        p.b("baseline") -> Tag("First reading", AjiriwaColors.TextMuted)
+                        gap == null -> {}
+                        kotlin.math.abs(gap) < 1 || p.b("water_ok") -> Tag("Balanced", AjiriwaColors.Success)
+                        gap > 0 -> Tag("${Fmt.litres(gap, unit)} not sold", AjiriwaColors.Danger)
+                        else -> Tag("${Fmt.litres(-gap, unit)} over", AjiriwaColors.Warning)
+                    }
+                }
+                if (!p.b("baseline")) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text("${Fmt.litres(p.d("metered_litres"), unit)} metered · ${Fmt.litres(p.d("sold_litres"), unit)} sold · ${p.i("orders_count")} orders · money in ${Fmt.kes(p.d("money_in"))}",
+                        style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextMuted)
+                }
+            }
+        }
+    }
+    open?.let { id ->
+        ModalBottomSheet(onDismissRequest = { open = null }, containerColor = AjiriwaColors.Surface) {
+            val p = rememberResource(api, "/api/v1/stock/${ctx.partnerId}/meter-readings/$id")
+            val d = p.data
+            if (d == null) Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                if (p.loading) CircularProgressIndicator() else Text(p.error ?: "", color = AjiriwaColors.Danger)
+            } else LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(Space.lg)) {
+                item { PeriodDetail(d) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeriodDetail(p: JSONObject) {
+    val unit = p.s("unit", "L")
+    Text("Reading ${Fmt.num(p.d("prev_reading"), 2)} → ${Fmt.num(p.d("reading"), 2)}", style = MaterialTheme.typography.titleLarge, color = AjiriwaColors.TextPrimary)
+    Text("${Fmt.dateTime(p.s("prev_at"))} → ${Fmt.dateTime(p.s("taken_at"))}" + (p.d("hours")?.let { " · ${Fmt.num(it)} h" } ?: ""),
+        style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+    Spacer(Modifier.height(Space.md))
+    SectionHeader("Water")
+    KeyValue("Meter counted", Fmt.litres(p.d("metered_litres"), unit))
+    KeyValue("Sold on orders", Fmt.litres(p.d("sold_litres"), unit))
+    p.d("returned_litres")?.takeIf { it > 0 }?.let { KeyValue("Recycled", Fmt.litres(it, unit)) }
+    p.d("thrown_litres")?.takeIf { it > 0 }?.let { KeyValue("Thrown away", Fmt.litres(it, unit)) }
+    val gap = p.d("unaccounted_litres")
+    KeyValue("Not accounted for", Fmt.litres(gap, unit), if ((gap ?: 0.0) > 1) AjiriwaColors.Danger else AjiriwaColors.Success, strong = true)
+    SectionHeader("Money")
+    KeyValue("Expected for the water", Fmt.kes(p.d("expected_money")))
+    KeyValue("Orders", "${p.i("orders_count")} · ${Fmt.kes(p.d("orders_total"))}")
+    KeyValue("M-Pesa", "${p.i("mpesa_count")} · ${Fmt.kes(p.d("mpesa_total"))}")
+    KeyValue("Cash", Fmt.kes(p.d("cash_total")))
+    KeyValue("Unpaid", Fmt.kes(p.d("unpaid_total")))
+    val mg = p.d("money_gap")
+    KeyValue("Money difference", Fmt.kes(mg), if ((mg ?: 0.0) < 0) AjiriwaColors.Danger else AjiriwaColors.Success, strong = true)
+    val orders = p.arr("orders")
+    if (orders.isNotEmpty()) {
+        SectionHeader("Orders (${orders.size})")
+        orders.forEach { o ->
+            KeyValue("${Fmt.clock(o.s("t"))}  ${o.s("customer").ifBlank { "#" + o.s("no") }}" + (o.s("items").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                Fmt.kes(o.d("amount")), if (o.b("cancelled")) AjiriwaColors.TextMuted else AjiriwaColors.TextPrimary)
+        }
+    }
+    val pays = p.arr("payments")
+    if (pays.isNotEmpty()) {
+        SectionHeader("M-Pesa (${pays.size})")
+        pays.forEach { m -> KeyValue("${Fmt.clock(m.s("t"))}  ${m.s("party")}", Fmt.kes(m.d("amount")),
+            if (m.s("order_id").isBlank()) AjiriwaColors.Warning else AjiriwaColors.TextPrimary) }
+    }
+    Spacer(Modifier.height(Space.xxxl))
+}

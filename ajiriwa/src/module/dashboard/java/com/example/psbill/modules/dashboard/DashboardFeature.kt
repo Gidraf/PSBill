@@ -13,5 +13,5 @@ object DashboardFeature : FeatureModule() {
     override val nav = NavModule("overview", "Dashboard", Icons.Filled.Home, order = 0)
 
     @Composable
-    override fun Content(ctx: ModuleContext) = DashboardScreen(ctx.server, ctx.headers)
+    override fun Content(ctx: ModuleContext) = DashboardScreen(ctx)
 }

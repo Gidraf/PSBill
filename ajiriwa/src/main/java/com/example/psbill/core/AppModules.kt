@@ -4,6 +4,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
@@ -49,11 +56,37 @@ object AppModules {
     /** Always compiled: the phone's apps, opened (and logged) through Ajiriwa — launcher mode. */
     val appsNav = NavModule("apps", "Phone apps", Icons.Filled.Phone, order = 97)
 
+    /** Web-parity screens (2026-12-01), always compiled, gated below by water shop / owner. */
+    val todayNav = NavModule("today", "Today", Icons.Filled.Insights, order = -2)
+    val boardNav = NavModule("board", "Day board", Icons.Filled.Route, order = 12)
+    val inboxNav = NavModule("inbox", "WhatsApp", Icons.AutoMirrored.Filled.Chat, order = 32)
+    val usageNav = NavModule("usage", "Usage & airtime", Icons.Filled.Bolt, order = 96)
+    val staffNav = NavModule("staff", "Staff logins", Icons.Filled.Group, order = 98)
+    val billingNav = NavModule("billing", "Billing & tokens", Icons.Filled.AccountBalanceWallet, order = 99)
+    val businessNav = NavModule("business", "Business settings", Icons.Filled.Tune, order = 100)
+
+    /** Water-shop screens (the web's water menu): Today replaces the generic Dashboard there. */
+    val waterOnlyKeys = setOf("today", "board")
+    /** Screens only the owner opens (money, staff, settings); attendants never see them. */
+    val ownerOnlyKeys = setOf("today", "usage", "staff", "billing", "business")
+
     /** Every nav item compiled into this build, in drawer order. */
     val partnerNav: List<NavModule>
         get() = (CompiledModules.features.map { it.nav } +
-            builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav + appsNav)
+            builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav + appsNav +
+            listOf(todayNav, boardNav, inboxNav, usageNav, staffNav, billingNav, businessNav))
             .sortedBy { it.order }
+
+    /**
+     * Bottom bar: the 4 most used screens this login has, in this order; everything else goes under More.
+     * Owners start on Today (water) or the Dashboard, attendants on their tanks.
+     */
+    fun bottomKeys(visible: List<NavModule>, attendant: Boolean): List<String> {
+        val order = if (attendant) listOf("stock", "orders", "board", "customers", "sms", "kiosk", "properties")
+            else listOf("today", "overview", "orders", "customers", "stock", "board", "kiosk", "properties", "sms")
+        val keys = visible.map { it.key }.toSet()
+        return order.filter { it in keys }.take(4)
+    }
 
     /** Super-admin drawer: everything compiled, no partner gating. */
     val adminNav: List<NavModule>
@@ -65,7 +98,7 @@ object AppModules {
     /** Drawer keys an attendant sees (owner 2026-11-26: proper privileges): the day's work, no owner screens
      *  (Dashboard, Catalogue, Marketing, Sync & tracking). "apps" shows them only the apps the owner allowed
      *  (PhoneLock), without the lock controls. The server's staff_fence is the real guard. */
-    val attendantKeys = setOf("stock", "orders", "customers", "sms", "printing", "properties", "kiosk", "wifi", "apps")
+    val attendantKeys = setOf("stock", "orders", "customers", "sms", "printing", "properties", "kiosk", "wifi", "apps", "board", "inbox")
 
     fun partnerVisible(allowed: Set<String>, canSendSms: Boolean): List<NavModule> {
         return partnerNav.filter { nav ->

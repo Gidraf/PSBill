@@ -22,9 +22,16 @@ class ModuleContext(
     val navigateTo: (String) -> Unit,
     /** "owner" or "attendant" (server: access.staff_role). Attendants get no owner actions; the server refuses them anyway. */
     val staffRole: String = "owner",
+    /** The partner's enabled server modules (GET /partners/<id>/modules, like the web sidebar). */
+    val modules: Set<String> = emptySet(),
+    /** A water refill shop (GET /water-setup/<id> is_water): the web shows its water menu. */
+    val isWater: Boolean = false,
 ) {
     val baseUrl: String get() = "https://$server"
     val isAttendant: Boolean get() = staffRole == "attendant"
+    /** Owner screens (money, prices, staff, settings). The server's staff_fence is the real guard. */
+    val isOwner: Boolean get() = isAdmin || staffRole != "attendant"
+    fun hasPermission(name: String): Boolean = Permissions.hasPermission(userJson, name)
 }
 
 /**

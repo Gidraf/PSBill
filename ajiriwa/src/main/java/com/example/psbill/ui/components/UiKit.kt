@@ -33,9 +33,9 @@ fun SectionCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(AjiriwaColors.Surface.copy(alpha = 0.8f))
-            .border(1.dp, AjiriwaColors.Border, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(AjiriwaColors.Surface)
+            .border(1.dp, AjiriwaColors.Border, RoundedCornerShape(16.dp))
             .padding(16.dp),
         content = content,
     )
@@ -45,15 +45,15 @@ fun SectionCard(
 fun GlassCard(
     modifier: Modifier = Modifier,
     borderColor: Color = AjiriwaColors.Border,
-    backgroundColor: Color = AjiriwaColors.Surface.copy(alpha = 0.6f),
+    backgroundColor: Color = AjiriwaColors.Surface,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(backgroundColor)
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
             .padding(16.dp),
         content = content,
     )
@@ -77,14 +77,14 @@ fun StatTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(AjiriwaColors.SurfaceAlt)
-            .border(1.dp, AjiriwaColors.Border, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(AjiriwaColors.Surface)
+            .border(1.dp, AjiriwaColors.Border, RoundedCornerShape(16.dp))
             .padding(14.dp),
     ) {
         Text(label.uppercase(), color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
         Spacer(Modifier.height(6.dp))
-        Text(value, color = accent, fontWeight = FontWeight.Bold, fontSize = 22.sp, fontFamily = FontFamily.Monospace)
+        Text(value, color = accent, fontWeight = FontWeight.Bold, fontSize = 22.sp, style = com.example.psbill.ui.theme.Num)
         if (subValue != null) {
             Spacer(Modifier.height(2.dp))
             Text(subValue, color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
@@ -143,7 +143,7 @@ fun NeonButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = backgroundColor,
             contentColor = contentColor,
