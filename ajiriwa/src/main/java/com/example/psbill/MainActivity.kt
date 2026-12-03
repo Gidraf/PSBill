@@ -1111,6 +1111,7 @@ class MainActivity : ComponentActivity() {
                 onSelect = { key -> selectedKey = key },
                 onLogout = doLogout,
                 topBarActions = {
+                    com.example.psbill.ui.VariantBadge()
                     com.example.psbill.ui.BranchPicker(moduleCtx)
                     if (wsConnected) {
                         Text("● Live", color = Color(0xFF00E676), fontSize = 11.sp, modifier = Modifier.padding(end = 6.dp))

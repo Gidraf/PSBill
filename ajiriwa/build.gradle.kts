@@ -41,6 +41,13 @@ val appBrand: String = (findProperty("ajiriwa.brand") as String?)?.trim()?.lower
 if (!file("src/brands/$appBrand/res").exists()) throw GradleException("Unknown ajiriwa.brand '$appBrand' (see src/brands/)")
 logger.lifecycle("[ajiriwa] brand: $appBrand")
 
+// Launcher name says who the APK is for, so an owner build is never mistaken for the business phone's app:
+// "Ajiriwa Attendant" / "Ajiriwa Owner" (brand name from src/brands/<brand>/res/values/strings.xml).
+val brandAppName: String = Regex("""<string name="app_name">([^<]+)</string>""")
+    .find(file("src/brands/$appBrand/res/values/strings.xml").readText())?.groupValues?.get(1)?.trim() ?: "Ajiriwa"
+val appLabel = "$brandAppName ${if (appVariant == "owner") "Owner" else "Attendant"}"
+logger.lifecycle("[ajiriwa] launcher name: $appLabel")
+
 // ── Release version + signing (set by tools/server-build; local builds stay 1 / unsigned) ──
 val releaseVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
 val releaseVersionName = (findProperty("appVersionName") as String?) ?: "1.0"
@@ -56,6 +63,7 @@ android {
         targetSdk = 35
         versionCode = releaseVersionCode
         versionName = releaseVersionName
+        manifestPlaceholders["appLabel"] = appLabel
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
