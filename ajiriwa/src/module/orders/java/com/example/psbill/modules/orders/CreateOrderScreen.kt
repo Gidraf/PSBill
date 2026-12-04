@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,8 @@ fun CreateOrderScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val config = LocalConfiguration.current
+    val isCompact = config.screenWidthDp < 600
     val client = remember { com.example.psbill.core.ActivityLog.client }
     val base = remember(server) { "https://${server.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')}" }
 
@@ -198,7 +201,7 @@ fun CreateOrderScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("🛒 Create New Order", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary) },
+                title = { Text("Create Order", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = AjiriwaColors.TextPrimary)
@@ -213,16 +216,24 @@ fun CreateOrderScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .background(AjiriwaColors.Canvas)
-                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(if (isCompact) 10.dp else 16.dp)
         ) {
             // Stepper Header
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                StepChip("1. Customer", currentStep == 0, currentStep > 0) { currentStep = 0 }
-                StepChip("2. Products", currentStep == 1, currentStep > 1) { currentStep = 1 }
-                StepChip("3. Checkout", currentStep == 2, false) { currentStep = 2 }
+                Text("Create order in 3 steps", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StepChip("1. Customer", currentStep == 0, currentStep > 0, modifier = Modifier.weight(1f)) { currentStep = 0 }
+                    StepChip("2. Products", currentStep == 1, currentStep > 1, modifier = Modifier.weight(1f)) { currentStep = 1 }
+                    StepChip("3. Checkout", currentStep == 2, false, modifier = Modifier.weight(1f)) { currentStep = 2 }
+                }
             }
 
             when (currentStep) {
@@ -286,7 +297,7 @@ fun CreateOrderScreen(
                                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 }
 
-                                LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
+                                LazyColumn(modifier = Modifier.heightIn(max = if (isCompact) 190.dp else 240.dp)) {
                                     items(customersList) { cust ->
                                         Surface(
                                             modifier = Modifier
@@ -344,7 +355,7 @@ fun CreateOrderScreen(
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
 
-                            LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
+                            LazyColumn(modifier = Modifier.heightIn(max = if (isCompact) 200.dp else 260.dp)) {
                                 items(filteredProducts) { prod ->
                                     val id = prod.optString("id")
                                     val name = nameOfProduct(prod)
@@ -414,18 +425,33 @@ fun CreateOrderScreen(
                                 }
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { currentStep = 0 },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("⬅️ Back") }
+                            if (isCompact) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = { currentStep = 0 },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("⬅️ Back") }
+                                    Button(
+                                        onClick = { currentStep = 2 },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = selectedItems.isNotEmpty()
+                                    ) { Text("Checkout ➔", fontWeight = FontWeight.Bold) }
+                                }
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { currentStep = 0 },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("⬅️ Back") }
 
-                                Button(
-                                    onClick = { currentStep = 2 },
-                                    modifier = Modifier.weight(1f),
-                                    enabled = selectedItems.isNotEmpty()
-                                ) { Text("Checkout ➔", fontWeight = FontWeight.Bold) }
+                                    Button(
+                                        onClick = { currentStep = 2 },
+                                        modifier = Modifier.weight(1f),
+                                        enabled = selectedItems.isNotEmpty()
+                                    ) { Text("Checkout ➔", fontWeight = FontWeight.Bold) }
+                                }
                             }
                         }
                     }
@@ -553,6 +579,7 @@ fun CreateOrderScreen(
                                     Text("Submit Order (KES ${"%.2f".format(totalAmount)})", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
+                            Spacer(Modifier.height(24.dp))
                         }
                     }
                 }
@@ -661,17 +688,17 @@ fun CreateOrderScreen(
 }
 
 @Composable
-private fun StepChip(label: String, active: Boolean, done: Boolean, onClick: () -> Unit) {
+private fun StepChip(label: String, active: Boolean, done: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         color = if (active) MaterialTheme.colorScheme.primary else if (done) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.clickable { onClick() }
+        modifier = modifier.clickable { onClick() }
     ) {
         Text(
             label,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold
         )
     }

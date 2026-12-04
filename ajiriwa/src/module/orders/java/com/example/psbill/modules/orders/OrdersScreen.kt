@@ -18,7 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.*
@@ -26,14 +28,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.psbill.core.DeviceAgent
 import com.example.psbill.ui.components.EmptyState
 import com.example.psbill.ui.components.GlassCard
 import com.example.psbill.ui.components.PillChip
-import com.example.psbill.ui.components.SectionCard
 import com.example.psbill.ui.components.SectionTitle
 import com.example.psbill.ui.theme.AjiriwaColors
 import okhttp3.*
@@ -59,11 +63,14 @@ private const val TAG = "OrdersScreen"
  * - Location pin: tap to open Google Maps directions to delivery address
  * - Order detail bottom sheet: line items, customer info, delivery notes
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Modifier, partnerId: String = "") {
     val context = LocalContext.current
+    val config = LocalConfiguration.current
     val client = remember { com.example.psbill.core.ActivityLog.client }
     val base = remember(server) { "https://${server.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')}" }
+    val isCompact = config.screenWidthDp < 600
 
     // ── State ─────────────────────────────────────────────────────────────────
     var orders by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -74,7 +81,19 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     val perPage = 20
     var statusFilter by remember { mutableStateOf("") } // "" = ALL
     var search by remember { mutableStateOf("") }
-    var dateRange by remember { mutableStateOf("") } // "", today, week, month
+    var quickDateRange by remember { mutableStateOf("") } // "", today, week, month (wide screens)
+    var startDate by remember { mutableStateOf<String?>(null) } // yyyy-MM-dd
+    var endDate by remember { mutableStateOf<String?>(null) }   // yyyy-MM-dd
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
+    var notificationsOpen by remember { mutableStateOf(false) }
+    var notificationQueue by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var notificationLoading by remember { mutableStateOf(false) }
+    var notificationError by remember { mutableStateOf<String?>(null) }
+    val agent by DeviceAgent.state.collectAsState()
+    val alertItems = remember(agent.alerts) {
+        agent.alerts.sortedBy(::alertSeverityRank)
+    }
 
     // ── Load Orders ───────────────────────────────────────────────────────────
     fun load(pg: Int = page, status: String = statusFilter) {
@@ -82,7 +101,9 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         val url = buildString {
             append("$base/api/v1/shop/orders?page=$pg&per_page=$perPage&tz=Africa/Nairobi")
             if (status.isNotBlank()) append("&status=$status")
-            dateRangeStart(dateRange)?.let { append("&start_date=$it") }
+            val start = startDate ?: dateRangeStart(quickDateRange)
+            if (!start.isNullOrBlank()) append("&start_date=$start")
+            endDate?.takeIf { it.isNotBlank() }?.let { append("&end_date=$it") }
             val q = search.trim()
             if (q.length >= 6 && q.none { it.isWhitespace() } && q.any { it.isDigit() } && q.any { it.isLetter() }) append("&order_id=${java.net.URLEncoder.encode(q, "UTF-8")}")
             else if (q.isNotBlank()) append("&name=${java.net.URLEncoder.encode(q, "UTF-8")}")
@@ -135,6 +156,36 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         }
     }
 
+    fun loadNotificationQueue() {
+        notificationLoading = true
+        notificationError = null
+        val url = "$base/api/v1/kiosk/sms/queue?limit=100"
+        client.newCall(Request.Builder().url(url).headers(headers()).build()).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    notificationLoading = false
+                    notificationError = e.message ?: "Network error"
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val body = response.body?.string().orEmpty()
+                response.close()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    notificationLoading = false
+                    runCatching {
+                        val root = JSONObject(body)
+                        val arr = root.optJSONArray("items") ?: JSONArray()
+                        notificationQueue = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                    }.recoverCatching {
+                        val arr = JSONArray(body)
+                        notificationQueue = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                    }.onFailure { notificationError = "Couldn't read SMS queue" }
+                }
+            }
+        })
+    }
+
     if (showCreateOrderScreen) {
         CreateOrderScreen(
             server = server,
@@ -148,11 +199,20 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         return
     }
 
-    val statusChips = listOf("" to "ALL", "PENDING" to "Pending", "PROCESSING" to "Processing", "ON_MY_WAY" to "On my way",
-                             "DELIVERED" to "Delivered", "CANCELLED" to "Cancelled")
+    val statusOptions = listOf(
+        "" to "All",
+        "PENDING" to "Pending",
+        "PROCESSING" to "Processing",
+        "ON_MY_WAY" to "On my way",
+        "DELIVERED" to "Delivered",
+        "CANCELLED" to "Canceled",
+    )
 
-    LaunchedEffect(page, statusFilter, dateRange) { load() }
+    LaunchedEffect(page, statusFilter, quickDateRange, startDate, endDate) { load() }
     LaunchedEffect(search) { kotlinx.coroutines.delay(500); page = 1; load(1) }
+    LaunchedEffect(notificationsOpen) {
+        if (notificationsOpen) loadNotificationQueue()
+    }
 
     // Auto-poll every 20 seconds (same as web)
     LaunchedEffect(page, statusFilter) {
@@ -541,59 +601,227 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         OrderManageDialog(base, headers, o, onClose = { manageOrder = null }, onChanged = { load() })
     }
 
-    // ── Main UI ───────────────────────────────────────────────────────────────
-    Box(modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        // Header + refresh + Create Order
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SectionTitle("Order Items & Ledger", "$total total orders • Order dispatch & payment ledger.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = { showCashSale = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text("Cash sale", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    if (showStartDatePicker) {
+        val startPicker = rememberDatePickerState(
+            initialSelectedDateMillis = parseIsoDate(startDate) ?: System.currentTimeMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showStartDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    startDate = startPicker.selectedDateMillis?.let(::isoDate)
+                    quickDateRange = ""
+                    page = 1
+                    showStartDatePicker = false
+                }) { Text("Set start") }
+            },
+            dismissButton = { TextButton(onClick = { showStartDatePicker = false }) { Text("Cancel") } }
+        ) { DatePicker(state = startPicker) }
+    }
+
+    if (showEndDatePicker) {
+        val endPicker = rememberDatePickerState(
+            initialSelectedDateMillis = parseIsoDate(endDate) ?: System.currentTimeMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showEndDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    endDate = endPicker.selectedDateMillis?.let(::isoDate)
+                    quickDateRange = ""
+                    page = 1
+                    showEndDatePicker = false
+                }) { Text("Set end") }
+            },
+            dismissButton = { TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") } }
+        ) { DatePicker(state = endPicker) }
+    }
+
+    if (notificationsOpen) {
+        val problematicQueue = remember(notificationQueue) {
+            notificationQueue.filter {
+                val s = it.optString("status").uppercase()
+                s == "FAILED" || s == "EXPIRED" || s == "PENDING"
+            }
+        }
+        ModalBottomSheet(onDismissRequest = { notificationsOpen = false }, containerColor = AjiriwaColors.Surface) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Notifications", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { loadNotificationQueue() }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh notifications", tint = AjiriwaColors.Primary)
+                    }
                 }
-                Button(
-                    onClick = { showCreateOrderScreen = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text("+ Create Order", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Alerts and SMS delivery issues for orders.", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                if (notificationLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                notificationError?.let { Text(it, color = AjiriwaColors.Danger, fontSize = 12.sp) }
+
+                if (alertItems.isNotEmpty()) {
+                    Text("Staff alerts", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    alertItems.take(10).forEach { alert ->
+                        Surface(
+                            color = AjiriwaColors.SurfaceAlt,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(alert.optString("title").ifBlank { "Alert" }, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                alert.optString("message").takeIf { it.isNotBlank() }?.let {
+                                    Text(it, color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text("SMS queue issues", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                if (problematicQueue.isEmpty()) {
+                    Text("No pending/failed SMS queue issue found.", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                } else {
+                    problematicQueue.take(20).forEach { msg ->
+                        val status = msg.optString("status", "UNKNOWN").uppercase()
+                        val statusColor = when (status) {
+                            "FAILED", "EXPIRED" -> AjiriwaColors.Danger
+                            "PENDING" -> AjiriwaColors.Warning
+                            else -> AjiriwaColors.TextMuted
+                        }
+                        Surface(color = AjiriwaColors.SurfaceAlt, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(msg.optString("recipient_phone").ifBlank { "Unknown recipient" }, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text(status, color = statusColor, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                }
+                                Text(msg.optString("message_text").ifBlank { "(No message body)" }, color = AjiriwaColors.TextSecondary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    Text("Open the SMS module to retry failed/expired messages.", color = AjiriwaColors.TextMuted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+
+    // ── Main UI ───────────────────────────────────────────────────────────────
+    val alertBadgeCount = alertItems.size
+    val rootPadding = if (isCompact) 10.dp else 16.dp
+    Box(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().padding(rootPadding)) {
+        if (isCompact) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Orders", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("$total total • dispatch, payment & delivery", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
+                }
+                IconButton(onClick = { notificationsOpen = true }) {
+                    BadgedBox(
+                        badge = {
+                            if (alertBadgeCount > 0) Badge { Text("${alertBadgeCount.coerceAtMost(99)}") }
+                        }
+                    ) {
+                        Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = AjiriwaColors.PrimaryAccent)
+                    }
                 }
                 IconButton(onClick = { load() }) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = AjiriwaColors.PrimaryAccent)
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { showCashSale = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) { Text("Cash sale", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold) }
+                Button(
+                    onClick = { showCreateOrderScreen = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) { Text("Create order", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold) }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionTitle("Order Items & Ledger", "$total total orders • Order dispatch & payment ledger.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { showCashSale = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("Cash sale", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { showCreateOrderScreen = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("+ Create Order", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    IconButton(onClick = { notificationsOpen = true }) {
+                        BadgedBox(
+                            badge = {
+                                if (alertBadgeCount > 0) Badge { Text("${alertBadgeCount.coerceAtMost(99)}") }
+                            }
+                        ) {
+                            Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = AjiriwaColors.PrimaryAccent)
+                        }
+                    }
+                    IconButton(onClick = { load() }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = AjiriwaColors.PrimaryAccent)
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(if (isCompact) 6.dp else 10.dp))
 
-
-        // Status filter chips
-        LazyRow(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(statusChips) { (value, label) ->
-                val selected = statusFilter == value
-                Surface(
-                    color = if (selected) AjiriwaColors.Primary else AjiriwaColors.Surface,
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.clickable { statusFilter = value; page = 1 }
-                ) {
-                    Text(
-                        label,
-                        color = if (selected) Color.Black else AjiriwaColors.TextSecondary,
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                    )
+        if (isCompact) {
+            CompactOrdersFilters(
+                statusOptions = statusOptions,
+                selectedStatus = statusFilter,
+                onStatusSelected = { statusFilter = it; page = 1 },
+                startDate = startDate,
+                endDate = endDate,
+                onStartDateClick = { showStartDatePicker = true },
+                onEndDateClick = { showEndDatePicker = true },
+                onClearDateRange = {
+                    startDate = null
+                    endDate = null
+                    quickDateRange = ""
+                    page = 1
+                }
+            )
+        } else {
+            LazyRow(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(statusOptions) { (value, label) ->
+                    val selected = statusFilter == value
+                    Surface(
+                        color = if (selected) AjiriwaColors.Primary else AjiriwaColors.Surface,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.clickable { statusFilter = value; page = 1 }
+                    ) {
+                        Text(
+                            label,
+                            color = if (selected) Color.Black else AjiriwaColors.TextSecondary,
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
                 }
             }
         }
@@ -601,11 +829,23 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         OutlinedTextField(
             value = search, onValueChange = { search = it }, singleLine = true,
             label = { Text("Search customer name or order id") },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
         )
-        LazyRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("" to "Any date", "today" to "Today", "week" to "7 days", "month" to "30 days")) { (v, label) ->
-                FilterChip(selected = dateRange == v, onClick = { dateRange = v; page = 1 }, label = { Text(label, fontSize = 12.sp) })
+
+        if (!isCompact) {
+            LazyRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("" to "Any date", "today" to "Today", "week" to "7 days", "month" to "30 days")) { (v, label) ->
+                    FilterChip(
+                        selected = quickDateRange == v,
+                        onClick = {
+                            quickDateRange = v
+                            startDate = null
+                            endDate = null
+                            page = 1
+                        },
+                        label = { Text(label, fontSize = 12.sp) }
+                    )
+                }
             }
         }
 
@@ -621,8 +861,8 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
             else -> {
                 LazyColumn(
                     Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(horizontal = if (isCompact) 4.dp else 12.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                 ) {
                     items(orders) { order ->
                         val showOmw = omwOpen(order.optString("status")) || omwAt(order) != null
@@ -637,7 +877,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                 if (total > perPage) {
                     val totalPages = (total + perPage - 1) / perPage
                     Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -694,6 +934,86 @@ private fun OrderCard(order: JSONObject, onTap: () -> Unit, onMyWay: (@Composabl
         }
         if (onMyWay != null) { Spacer(Modifier.height(8.dp)); onMyWay() }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompactOrdersFilters(
+    statusOptions: List<Pair<String, String>>,
+    selectedStatus: String,
+    onStatusSelected: (String) -> Unit,
+    startDate: String?,
+    endDate: String?,
+    onStartDateClick: () -> Unit,
+    onEndDateClick: () -> Unit,
+    onClearDateRange: () -> Unit,
+) {
+    var statusExpanded by remember { mutableStateOf(false) }
+    val selectedLabel = statusOptions.firstOrNull { it.first == selectedStatus }?.second ?: "All"
+
+    ExposedDropdownMenuBox(
+        expanded = statusExpanded,
+        onExpandedChange = { statusExpanded = !statusExpanded },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+    ) {
+        OutlinedTextField(
+            value = selectedLabel,
+            onValueChange = {},
+            modifier = Modifier.fillMaxWidth().menuAnchor(),
+            readOnly = true,
+            singleLine = true,
+            label = { Text("Status") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusExpanded) },
+        )
+        ExposedDropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }) {
+            statusOptions.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        statusExpanded = false
+                        onStatusSelected(value)
+                    }
+                )
+            }
+        }
+    }
+
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedButton(onClick = onStartDateClick, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+            Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(startDate ?: "Start date", fontSize = 12.sp)
+        }
+        OutlinedButton(onClick = onEndDateClick, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+            Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(endDate ?: "End date", fontSize = 12.sp)
+        }
+    }
+
+    if (!startDate.isNullOrBlank() || !endDate.isNullOrBlank()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "${startDate ?: "…"} → ${endDate ?: "…"}",
+                color = AjiriwaColors.TextSecondary,
+                fontSize = 11.sp,
+            )
+            TextButton(onClick = onClearDateRange) { Text("Clear dates") }
+        }
+    }
+}
+
+private fun alertSeverityRank(a: JSONObject) = when (a.optString("severity")) {
+    "CRITICAL" -> 0
+    "WARNING" -> 1
+    else -> 2
 }
 
 private fun statusChipColor(status: String): Color = when (status.uppercase()) {
@@ -799,3 +1119,13 @@ private fun dateRangeStart(range: String): String? {
     val c = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -days) }
     return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(c.time)
 }
+
+private fun parseIsoDate(value: String?): Long? {
+    if (value.isNullOrBlank()) return null
+    return runCatching {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(value)?.time
+    }.getOrNull()
+}
+
+private fun isoDate(ms: Long): String =
+    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(ms))
