@@ -84,6 +84,7 @@ object StockFeature : FeatureModule() {
         private val board get() = "${ctx.baseUrl}/api/v1/water-board/${ctx.partnerId}"
         suspend fun filters() = call(Request.Builder().url("$board/filters"))
         suspend fun filterChanged() = call(Request.Builder().url("$board/filters/change").post("{}".toRequestBody(json)))
+        suspend fun get(path: String) = call(Request.Builder().url("$base$path"))
         suspend fun post(path: String, body: JSONObject) = call(Request.Builder().url("$base$path").post(body.toString().toRequestBody(json)))
         suspend fun put(path: String, body: JSONObject) = call(Request.Builder().url("$base$path").put(body.toString().toRequestBody(json)))
     }
@@ -151,8 +152,93 @@ object StockFeature : FeatureModule() {
         }
 
         action?.let { (item, a) ->
-            ActionDialog(api, item, a, onDone = { action = null; reload++ }, onDismiss = { action = null })
+            if (a == "RESTOCK_ONE") RestockOneDialog(api, item, items, onDone = { action = null; reload++ }, onDismiss = { action = null })
+            else ActionDialog(api, item, a, onDone = { action = null; reload++ }, onDismiss = { action = null })
         }
+    }
+
+    /**
+     * Restock ONE product of a family (bottles: "Empty bottle 20L"; gas: "6kg cylinder"). A product that already has its
+     * own count gets the bottles that arrived; one that does not first gets its own count (POST .../items/<id>/split
+     * with product_ids = [it]), then the arrivals. Whole numbers only. Orders take them off when delivered / paid.
+     */
+    @Composable
+    private fun RestockOneDialog(api: Api, family: JSONObject, items: List<JSONObject>, onDone: () -> Unit, onDismiss: () -> Unit) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var products by remember { mutableStateOf<List<JSONObject>?>(null) }
+        var pick by remember { mutableStateOf<JSONObject?>(null) }
+        var count by remember { mutableStateOf("") }
+        var arrived by remember { mutableStateOf("") }
+        var saving by remember { mutableStateOf(false) }
+        LaunchedEffect(family.optString("id")) {
+            products = runCatching {
+                val a = api.get("/items/${family.optString("id")}/split").optJSONArray("products") ?: JSONArray()
+                (0 until a.length()).map { a.getJSONObject(it) }
+            }.getOrElse { emptyList() }
+        }
+        val own = pick?.let { p -> items.firstOrNull { it.optString("product_id") == p.optString("id") } }
+        fun whole(v: String) = v.isEmpty() || v.all { it.isDigit() }
+        val ok = pick != null && whole(count) && whole(arrived) && (if (own != null) (arrived.toIntOrNull() ?: 0) > 0 else count.isNotEmpty())
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Restock one product") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when {
+                        products == null -> CircularProgressIndicator()
+                        products!!.isEmpty() -> Text("No products sell from ${family.optString("name")} yet.", fontSize = 13.sp)
+                        else -> {
+                            Text("Which one?", fontSize = 12.sp, color = AjiriwaColors.TextMuted)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                products!!.forEach { p ->
+                                    FilterChip(selected = pick?.optString("id") == p.optString("id"), onClick = { pick = p },
+                                        label = { Text(p.optString("name")) })
+                                }
+                            }
+                        }
+                    }
+                    pick?.let { p ->
+                        if (own != null) {
+                            Text("${p.optString("name")} has ${fmt(own.optDouble("storage_qty", 0.0) + own.optDouble("ready_qty", 0.0))} now.", fontSize = 13.sp)
+                        } else {
+                            Text("${p.optString("name")} is counted on its own from now on. How many whole ones are in the shop now?", fontSize = 13.sp)
+                            OutlinedTextField(count, { count = it.filter { c -> c.isDigit() } }, label = { Text("In the shop now") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                        }
+                        OutlinedTextField(arrived, { arrived = it.filter { c -> c.isDigit() } }, label = { Text("Just arrived") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = ok && !saving, onClick = {
+                    val p = pick ?: return@TextButton
+                    saving = true
+                    scope.launch {
+                        runCatching {
+                            var target = own?.optString("id")
+                            if (target == null) {
+                                val res = api.post("/items/${family.optString("id")}/split", JSONObject()
+                                    .put("product_ids", JSONArray().put(p.optString("id")))
+                                    .put("openings", JSONObject().put(p.optString("id"), JSONObject().put("storage", count))))
+                                val a = res.optJSONArray("items") ?: JSONArray()
+                                target = (0 until a.length()).map { a.getJSONObject(it) }
+                                    .firstOrNull { it.optString("product_id") == p.optString("id") }?.optString("id")
+                            }
+                            val n = arrived.toIntOrNull() ?: 0
+                            if (n > 0 && target != null) api.post("/items/$target/movements", JSONObject().put("type", "RESTOCK")
+                                .put("quantity", n).put("bucket", "storage").put("note", "Restocked ${p.optString("name")}")
+                                .put("client_ref", "app:${UUID.randomUUID()}"))
+                        }.onSuccess {
+                            Toast.makeText(context, "${p.optString("name")} saved", Toast.LENGTH_SHORT).show(); onDone()
+                        }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                        saving = false
+                    }
+                }) { Text(if (saving) "Saving…" else "Save") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
     }
 
     private fun fmt(v: Double) = if (v % 1.0 == 0.0) "%,.0f".format(v) else "%,.2f".format(v)
@@ -366,6 +452,8 @@ object StockFeature : FeatureModule() {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (item.optBoolean("meter_enabled")) AssistChip(onClick = { onAction("METER") }, label = { Text("Meter reading", fontWeight = FontWeight.Bold) })
                 AssistChip(onClick = { onAction("RESTOCK") }, label = { Text("Restock") })
+                // bottles / gas: restock or count one product (size) on its own (owner 2026-12-06); water stays whole
+                if (item.optBoolean("can_split") && !attendant) AssistChip(onClick = { onAction("RESTOCK_ONE") }, label = { Text("Restock one product") })
                 AssistChip(onClick = { onAction("TRANSFER") }, label = { Text(item.optString("transfer_label")) })
                 AssistChip(onClick = { onAction("SALE") }, label = { Text("Sale") })
                 AssistChip(onClick = { onAction("WASTE") }, label = { Text("Loss / spoiled") })

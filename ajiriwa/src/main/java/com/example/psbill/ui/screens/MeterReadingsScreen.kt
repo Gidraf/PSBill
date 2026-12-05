@@ -15,6 +15,7 @@ import com.example.psbill.core.*
 import com.example.psbill.ui.components.*
 import com.example.psbill.ui.theme.AjiriwaColors
 import com.example.psbill.ui.theme.Space
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
@@ -28,9 +29,61 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
     val api = remember(ctx.server, ctx.partnerId) { Api(ctx) }
     val res = rememberResource(api, "/api/v1/stock/${ctx.partnerId}/meter-readings?days=30")
     var open by remember { mutableStateOf<String?>(null) }
+    var showOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val links = rememberResource(api, "/api/v1/stock/${ctx.partnerId}/water-links")
     ResourceList(res) { r ->
         val unit = r.obj("item").s("unit", "L")
         r.s("message").takeIf { it.isNotBlank() }?.let { item { Banner(it) } }
+        // water products that take no water: the meter shows their water as unaccounted (owner 2026-12-06)
+        val bad = links.data?.let { it.arr("missing") + it.arr("wrong") }.orEmpty()
+        if (bad.isNotEmpty()) item {
+            Banner("${bad.size} product(s) sell water the stock does not see",
+                bad.take(3).joinToString("; ") { "${it.s("name")}: should take ${Fmt.num(it.d("litres"))} $unit" },
+                Tone.Bad, action = if (ctx.isAttendant) null else "Link the water") {
+                scope.launch {
+                    runCatching { api.post("/api/v1/stock/${ctx.partnerId}/water-links") }
+                        .onSuccess { links.reload(); res.reload(); android.widget.Toast.makeText(context, "Linked", android.widget.Toast.LENGTH_SHORT).show() }
+                        .onFailure { android.widget.Toast.makeText(context, it.message, android.widget.Toast.LENGTH_LONG).show() }
+                }
+            }
+        }
+        // orders still open: no water leaves until they are delivered / paid; close or cancel them
+        r.obj("open")?.takeIf { it.i("count") > 0 }?.let { o ->
+            item {
+                Banner("${o.i("count")} open order(s) · ${Fmt.litres(o.d("litres"), unit)} · ${Fmt.kes(o.d("amount"))}",
+                    "Water leaves the tank only when an order is delivered or paid. Deliver, add the products or cancel them." +
+                        (if (o.i("auto") > 0) " ${o.i("auto")} came from M-Pesa." else "") +
+                        (if (o.i("old") > 0) " ${o.i("old")} are older than 12 hours." else ""),
+                    if (o.i("old") > 0) Tone.Warn else Tone.Info, action = if (showOpen) "Hide" else "Show them") { showOpen = !showOpen }
+            }
+            if (showOpen) items(o.arr("orders"), key = { "open-" + it.s("id") }) { x ->
+                AppCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("#${x.s("no")} · ${x.s("customer").ifBlank { "No name" }}", style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
+                            Text(x.s("items").ifBlank { "No products yet" } + " · " + Fmt.dateTime(x.s("t")),
+                                style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(Fmt.kes(x.d("amount")), style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
+                            Tag(if (x.b("no_products")) "Add products" else "Deliver or cancel", if (x.b("no_products")) AjiriwaColors.Warning else AjiriwaColors.Primary)
+                        }
+                    }
+                    if (x.b("auto")) Text("From M-Pesa" + (if (x.b("learned_items")) " · their usual order" else ""), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextMuted)
+                }
+            }
+            item {
+                TextButton(onClick = {
+                    scope.launch {
+                        runCatching { api.post("/api/v1/stock/${ctx.partnerId}/meter-readings/reconcile") }
+                            .onSuccess { res.reload(); android.widget.Toast.makeText(context, "${it.i("orders")} orders checked, ${it.i("moved")} corrected", android.widget.Toast.LENGTH_LONG).show() }
+                            .onFailure { android.widget.Toast.makeText(context, it.message, android.widget.Toast.LENGTH_LONG).show() }
+                    }
+                }) { Text("Check orders against the stock") }
+            }
+        }
         r.obj("summary")?.let { s ->
             item {
                 KpiRow {
@@ -63,6 +116,8 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
                         else -> Tag("${Fmt.litres(-gap, unit)} over", AjiriwaColors.Warning)
                     }
                 }
+                if (p.i("open_count") > 0) Text("${p.i("open_count")} still open (${Fmt.litres(p.d("open_litres"), unit)})",
+                    style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.Warning)
                 if (!p.b("baseline")) {
                     Spacer(Modifier.height(Space.xs))
                     Text("${Fmt.litres(p.d("metered_litres"), unit)} metered · ${Fmt.litres(p.d("sold_litres"), unit)} sold · ${p.i("orders_count")} orders · money in ${Fmt.kes(p.d("money_in"))}",
@@ -91,6 +146,7 @@ private fun PeriodDetail(p: JSONObject) {
     Text("${Fmt.dateTime(p.s("prev_at"))} → ${Fmt.dateTime(p.s("taken_at"))}" + (p.d("hours")?.let { " · ${Fmt.num(it)} h" } ?: ""),
         style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
     Spacer(Modifier.height(Space.md))
+    p.arr("checks").forEach { c -> Banner(c.s("text"), tone = if (c.s("level") == "warning") Tone.Warn else Tone.Info); Spacer(Modifier.height(Space.sm)) }
     SectionHeader("Water")
     KeyValue("Meter counted", Fmt.litres(p.d("metered_litres"), unit))
     KeyValue("Sold on orders", Fmt.litres(p.d("sold_litres"), unit))
@@ -113,6 +169,17 @@ private fun PeriodDetail(p: JSONObject) {
             KeyValue("${Fmt.clock(o.s("t"))}  ${o.s("customer").ifBlank { "#" + o.s("no") }}" + (o.s("items").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                 Fmt.kes(o.d("amount")), if (o.b("cancelled")) AjiriwaColors.TextMuted else AjiriwaColors.TextPrimary)
         }
+    }
+    val opn = p.arr("open_orders")
+    if (opn.isNotEmpty()) {
+        SectionHeader("Still open (${opn.size})")
+        opn.forEach { o -> KeyValue("#${o.s("no")} ${o.s("customer")}" + (if (o.b("no_products")) " · no products" else " · ${Fmt.litres(o.d("litres"), unit)}"),
+            Fmt.kes(o.d("amount")), AjiriwaColors.Warning) }
+    }
+    val dups = p.arr("duplicates")
+    if (dups.isNotEmpty()) {
+        SectionHeader("Same sale twice? (${dups.size})")
+        dups.forEach { d -> KeyValue("#${d.s("no")} = #${d.s("same_as")} · ${d.s("customer")}", Fmt.kes(d.d("amount")), AjiriwaColors.Warning) }
     }
     val pays = p.arr("payments")
     if (pays.isNotEmpty()) {
