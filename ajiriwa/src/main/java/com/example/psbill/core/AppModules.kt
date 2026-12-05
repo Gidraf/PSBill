@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Bolt
@@ -64,11 +65,13 @@ object AppModules {
     val staffNav = NavModule("staff", "Staff logins", Icons.Filled.Group, order = 98)
     val billingNav = NavModule("billing", "Billing & tokens", Icons.Filled.AccountBalanceWallet, order = 99)
     val businessNav = NavModule("business", "Business settings", Icons.Filled.Tune, order = 100)
+    /** Each shop / business line: its phones, attendants, SMS + calls per phone (web: Phones & Sync -> By business). */
+    val businessesNav = NavModule("businesses", "Businesses", Icons.Filled.Store, order = 94)
 
     /** Water-shop screens (the web's water menu): Today replaces the generic Dashboard there. */
     val waterOnlyKeys = setOf("today", "board")
     /** Screens only the owner opens (money, staff, settings); attendants never see them. */
-    val ownerOnlyKeys = setOf("today", "usage", "staff", "billing", "business")
+    val ownerOnlyKeys = setOf("today", "usage", "staff", "billing", "business", "businesses")
 
     /** Every nav item compiled into this build, in drawer order. */
     val partnerNav: List<NavModule>
@@ -76,7 +79,7 @@ object AppModules {
             builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav +
             // Phone apps = launcher mode + PhoneLock of the BUSINESS phone; never on an owner's personal phone
             (if (AppVariant.isOwner) emptyList() else listOf(appsNav)) +
-            listOf(todayNav, boardNav, inboxNav, usageNav, staffNav, billingNav, businessNav))
+            listOf(todayNav, boardNav, inboxNav, usageNav, staffNav, billingNav, businessNav, businessesNav))
             .sortedBy { it.order }
 
     /**

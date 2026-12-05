@@ -125,7 +125,8 @@ fun rememberResource(api: Api, path: String?, vararg key: Any?): Resource {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(path, tick, *key) {
         if (path == null) return@LaunchedEffect
-        val cacheKey = "${api.pid}|$path"
+        // per picked business: a cached copy of another shop must never show (Branches = X-Branch-Id)
+        val cacheKey = "${api.pid}|${Branches.current}|$path"
         if (data == null) ApiCache.read(context, cacheKey)?.let { (d, at) -> data = d; cachedAt = at }
         loading = true
         try {

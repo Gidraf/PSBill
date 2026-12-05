@@ -13,18 +13,22 @@ import com.example.psbill.core.*
 import com.example.psbill.ui.components.*
 import com.example.psbill.ui.theme.AjiriwaColors
 
-/** Business dashboard (GET /api/v1/shop/analytics/dashboard): orders, revenue, buyers, recent orders. */
+/** Business dashboard (GET /api/v1/shop/analytics/dashboard): orders, revenue, buyers, recent orders. Same window as
+ *  the web dashboard's default (today - 7 days .. today, Nairobi days) and the same `cards` numbers, so the two agree. */
 @Composable
 fun DashboardScreen(ctx: ModuleContext) {
     val api = remember(ctx.server, ctx.partnerId) { Api(ctx) }
-    val res = rememberResource(api, "/api/v1/shop/analytics/dashboard")
-    ResourceList(res) { a ->
-        val recent = a.arr("recent_orders")
+    val (from, to) = remember { webWindow() }
+    val res = rememberResource(api, "/api/v1/shop/analytics/dashboard?start_date=$from&end_date=$to")
+    ResourceList(res) { a0 ->
+        val a = a0.obj("cards") ?: a0   // totals live under "cards" (reading the top level showed nothing)
+        val recent = a0.arr("recent_orders")
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("${Fmt.day(from)} - ${Fmt.day(to)}", style = MaterialTheme.typography.labelMedium, color = AjiriwaColors.TextSecondary)
                 KpiRow {
-                    KpiCard("Orders", Fmt.num(a.d("total_orders")), Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.ShoppingCart, onClick = { ctx.navigateTo("orders") })
-                    KpiCard("Revenue", Fmt.kesShort(a.d("total_revenue")), Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.Payments, accent = AjiriwaColors.Success)
+                    KpiCard("Orders", Fmt.num(a.d("total_orders")), Modifier.weight(1f).fillMaxHeight(), hint = "not cancelled", icon = Icons.Filled.ShoppingCart, onClick = { ctx.navigateTo("orders") })
+                    KpiCard("Revenue", Fmt.kesShort(a.d("total_revenue")), Modifier.weight(1f).fillMaxHeight(), hint = "delivered or paid", icon = Icons.Filled.Payments, accent = AjiriwaColors.Success)
                 }
                 KpiRow {
                     KpiCard("Customers", Fmt.num(a.d("total_customers")), Modifier.weight(1f).fillMaxHeight(), hint = "people who bought",
@@ -54,4 +58,11 @@ fun DashboardScreen(ctx: ModuleContext) {
             }
         }
     }
+}
+
+/** The web dashboard's default range: dayjs().subtract(7, 'day') .. today, as Nairobi dates. */
+private fun webWindow(): Pair<String, String> {
+    val z = java.time.ZoneId.of("Africa/Nairobi")
+    val today = java.time.LocalDate.now(z)
+    return today.minusDays(7).toString() to today.toString()
 }

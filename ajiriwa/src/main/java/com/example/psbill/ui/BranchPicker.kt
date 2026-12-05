@@ -44,7 +44,9 @@ import org.json.JSONObject
 
 private data class BranchItem(val id: String, val name: String)
 private data class BranchInfo(val items: List<BranchItem>, val canPickAll: Boolean, val locked: List<String>,
-                              val isOwner: Boolean, val canMark: Boolean)
+                              val isOwner: Boolean, val canMark: Boolean,
+                              /** business lines (gas, water, shop ...): same X-Branch-Id rule as the web switcher */
+                              val businesses: List<BranchItem> = emptyList())
 
 private const val MARK_MAX_M = 50f
 
@@ -69,7 +71,7 @@ fun BranchPicker(ctx: ModuleContext) {
         if (ctx.partnerId.isBlank()) return@LaunchedEffect
         info = withContext(Dispatchers.IO) { load(ctx) }
         val i = info ?: return@LaunchedEffect
-        if (current.isNotBlank() && i.items.none { it.id == current }) {   // removed / not mine any more
+        if (current.isNotBlank() && (i.items + i.businesses).none { it.id == current }) {   // removed / not mine any more
             Branches.set(context, ctx.partnerId, "")
             current = ""
         }
@@ -89,12 +91,12 @@ fun BranchPicker(ctx: ModuleContext) {
     }
 
     val i = info ?: return
-    if (i.items.isEmpty()) return
-    val label = i.items.firstOrNull { it.id == current }?.name
+    if (i.items.isEmpty() && i.businesses.isEmpty()) return
+    val label = (i.items + i.businesses).firstOrNull { it.id == current }?.name
         ?: if (!i.canPickAll && i.items.size == 1) i.items[0].name
-        else if (i.locked.isNotEmpty()) "All my branches" else "All branches"
-    val canMarkHere = i.canMark && !i.isOwner && target(i, current) != null && Branches.buildHasLocation(context)
-    val pickable = i.canPickAll || i.items.size > 1
+        else if (i.locked.isNotEmpty()) "All my branches" else if (i.items.isEmpty()) "All businesses" else "All branches"
+    val canMarkHere = i.canMark && !i.isOwner && i.items.any { it.id == target(i, current) } && Branches.buildHasLocation(context)
+    val pickable = i.canPickAll || i.items.size > 1 || i.businesses.isNotEmpty()
 
     Box {
         TextButton(onClick = { if (pickable || canMarkHere) open = true }) {
@@ -103,11 +105,18 @@ fun BranchPicker(ctx: ModuleContext) {
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (pickable) {
-                DropdownMenuItem(text = { Text(if (i.locked.isNotEmpty()) "All my branches" else "All branches") },
+                DropdownMenuItem(text = { Text(if (i.locked.isNotEmpty()) "All my branches" else if (i.items.isEmpty()) "All businesses" else "All branches") },
                     onClick = { open = false; pick(context, ctx, "") { current = it } })
                 i.items.forEach { b ->
                     DropdownMenuItem(text = { Text(b.name, fontWeight = if (b.id == current) FontWeight.Bold else null) },
                         onClick = { open = false; pick(context, ctx, b.id) { current = it } })
+                }
+                if (i.businesses.isNotEmpty()) {
+                    if (i.items.isNotEmpty()) HorizontalDivider()
+                    i.businesses.forEach { b ->
+                        DropdownMenuItem(text = { Text(b.name, fontWeight = if (b.id == current) FontWeight.Bold else null) },
+                            onClick = { open = false; pick(context, ctx, b.id) { current = it } })
+                    }
                 }
             }
             if (canMarkHere) {
@@ -165,7 +174,12 @@ private fun load(ctx: ModuleContext): BranchInfo? = runCatching {
         }
         val lockedArr = j.optJSONArray("locked")
         val locked = (0 until (lockedArr?.length() ?: 0)).map { lockedArr!!.getString(it) }
-        BranchInfo(items, j.optBoolean("can_pick_all", true), locked, j.optBoolean("is_owner"), j.optBoolean("can_mark"))
+        val bArr = j.optJSONArray("businesses")
+        val businesses = (0 until (bArr?.length() ?: 0)).map { k ->
+            val o = bArr!!.getJSONObject(k)
+            BranchItem(o.optString("id"), o.optString("name"))
+        }
+        BranchInfo(items, j.optBoolean("can_pick_all", true), locked, j.optBoolean("is_owner"), j.optBoolean("can_mark"), businesses)
     }
 }.getOrNull()
 
