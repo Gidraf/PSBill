@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -27,6 +26,23 @@ data class MapPin(val lat: Double, val lng: Double, val title: String, val color
  * OSM tile servers answer 403 ("Access blocked") to a missing or generic user agent, and `load()` resets the agent
  * from saved prefs, so the agent is set AFTER loading: the app's own name + version + contact site.
  */
+/**
+ * Map tiles: CARTO's free OpenStreetMap basemap (no key, app use allowed). OpenStreetMap's own volunteer servers
+ * blocked the app with 403 "Access blocked" tiles (2026-12-06). A new source name = a fresh tile cache, so blocked
+ * tiles saved on the phone are never shown again.
+ */
+val AjiriwaTiles = org.osmdroid.tileprovider.tilesource.XYTileSource(
+    "CartoVoyager", 0, 19, 256, ".png",
+    arrayOf("https://a.basemaps.cartocdn.com/rastertiles/voyager/", "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
+        "https://c.basemaps.cartocdn.com/rastertiles/voyager/", "https://d.basemaps.cartocdn.com/rastertiles/voyager/"),
+    "© OpenStreetMap contributors © CARTO",
+)
+
+/** Attribution in the corner (required by OpenStreetMap + CARTO). */
+fun MapView.withAttribution(): MapView = apply {
+    overlays.add(org.osmdroid.views.overlay.CopyrightOverlay(context).apply { setAlignBottom(true); setAlignRight(true) })
+}
+
 fun initMaps(context: Context) {
     Configuration.getInstance().apply {
         load(context, context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
@@ -47,7 +63,7 @@ fun PinsMap(pins: List<MapPin>, modifier: Modifier = Modifier, path: List<Pair<D
     val map = remember {
         initMaps(context)
         MapView(context).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
+            setTileSource(AjiriwaTiles)
             setMultiTouchControls(true)
             zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(14.0)
@@ -58,7 +74,7 @@ fun PinsMap(pins: List<MapPin>, modifier: Modifier = Modifier, path: List<Pair<D
         onDispose { map.onPause(); map.onDetach() }
     }
     AndroidView(factory = { map }, modifier = modifier, update = { mv ->
-        mv.overlays.clear()
+        mv.overlays.clear(); mv.withAttribution()
         if (path.size > 1) mv.overlays.add(Polyline(mv).apply {
             setPoints(path.map { GeoPoint(it.first, it.second) })
             outlinePaint.color = pathColor.toArgb()

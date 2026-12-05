@@ -10,10 +10,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
+import com.example.psbill.ui.components.withAttribution
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
@@ -39,7 +39,7 @@ private fun rememberMapView(): MapView {
     val map = remember {
         com.example.psbill.ui.components.initMaps(context)
         MapView(context).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
+            setTileSource(com.example.psbill.ui.components.AjiriwaTiles)
             setMultiTouchControls(true)
             controller.setZoom(14.0)
         }
@@ -64,7 +64,7 @@ fun RouteMapView(
 ) {
     val map = rememberMapView()
     AndroidView(factory = { map }, modifier = modifier, update = { mv ->
-        mv.overlays.clear()
+        mv.overlays.clear(); mv.withAttribution()
         if (route.size > 1) {
             mv.overlays.add(Polyline(mv).apply {
                 setPoints(route)
@@ -103,6 +103,7 @@ fun LocationPickerView(
     val map = rememberMapView()
     AndroidView(factory = { mv ->
         map.apply {
+            withAttribution()
             overlays.add(MapEventsOverlay(object : MapEventsReceiver {
                 override fun singleTapConfirmedHelper(p: GeoPoint): Boolean { onPick(p); return true }
                 override fun longPressHelper(p: GeoPoint): Boolean { onPick(p); return true }
