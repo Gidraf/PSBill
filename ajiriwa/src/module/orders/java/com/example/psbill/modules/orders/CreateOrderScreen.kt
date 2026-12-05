@@ -94,6 +94,7 @@ fun CreateOrderScreen(
     // Staff orders are cash only (owner 2026-11-26): "Paid cash" settles them, M-Pesa payments are matched from the SMS
     val paymentMethod = "CASH"
     var mpesaPhone by remember { mutableStateOf("") }
+    var payRef by remember { mutableStateOf("") }   // M-Pesa code / bank / card ref when they already paid
     var isSubmitting by remember { mutableStateOf(false) }
 
     // Load initial products & customers
@@ -493,6 +494,12 @@ fun CreateOrderScreen(
                                 "Tap Paid cash on the order when the money is in. M-Pesa payments are matched to orders automatically.",
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            OutlinedTextField(
+                                value = payRef, onValueChange = { payRef = it.uppercase().filter { c -> !c.isWhitespace() }.take(40) },
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Already paid? M-Pesa code / bank or card ref (optional)") },
+                                supportingText = { Text("Saved on the order so the payment is never counted twice", fontSize = 11.sp) },
+                            )
 
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -528,7 +535,9 @@ fun CreateOrderScreen(
                                         }
                                         put("items", itemsArr)
                                         put("notes", locationName)
-                                        put("payment_method", paymentMethod)
+                                        put("payment_method", if (payRef.isBlank()) paymentMethod
+                                            else if (Regex("^[A-Z0-9]{10}$").matches(payRef)) "MPESA" else "OTHER")
+                                        if (payRef.isNotBlank()) put("payment_ref", payRef)
                                         if (capturedLat != null && capturedLng != null) {
                                             put("location_details", JSONObject().apply {
                                                 put("name", locationName.ifBlank { "GPS Landmark" })

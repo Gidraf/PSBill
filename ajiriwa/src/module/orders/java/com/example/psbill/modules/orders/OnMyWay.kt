@@ -32,6 +32,16 @@ private val CLOSED = setOf("DELIVERED", "COMPLETED", "DELIVERED AWAITING PAYMENT
 /** Can the button be used on an order in this status? */
 internal fun omwOpen(status: String?): Boolean = (status ?: "").trim().uppercase() !in CLOSED
 
+/** A walk-in sale (paid and taken at the shop, server order_kinds.is_walk_in): never delivered, no "On my way". */
+internal fun isWalkIn(order: JSONObject): Boolean {
+    val meta = order.optJSONObject("order_metadata") ?: order.optJSONObject("metadata")
+    return meta?.optBoolean("walk_in", false) == true || order.optBoolean("walk_in", false)
+}
+
+/** Show the button for this order: open (or already sent) and not a walk-in. */
+internal fun omwShow(order: JSONObject, sentAt: String?): Boolean =
+    !isWalkIn(order) && (omwOpen(order.optString("status")) || sentAt != null)
+
 /** When On my way was sent for this order (ISO, UTC), from the order JSON or a My deliveries row. */
 internal fun omwSentAt(order: JSONObject): String? {
     fun clean(s: String?) = s?.takeIf { it.isNotBlank() && it != "null" }

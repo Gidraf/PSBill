@@ -204,6 +204,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         "PENDING" to "Pending",
         "PROCESSING" to "Processing",
         "ON_MY_WAY" to "On my way",
+        "PAID" to "Paid (walk-in)",
         "DELIVERED" to "Delivered",
         "CANCELLED" to "Canceled",
     )
@@ -519,7 +520,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     // Delivery Tracking Controls
                     Text("🛵 Delivery & Tracking Controls", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (omwOpen(status) || omwAt(order) != null) {
+                        if (omwShow(order, omwAt(order))) {
                             // one SMS with the tracking link + this phone's GPS on (sendOnMyWay)
                             OnMyWayButton(omwAt(order), orderId in omwBusy, onClick = { onMyWay(order) }, modifier = Modifier.weight(1f))
                         }
@@ -865,7 +866,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                 ) {
                     items(orders) { order ->
-                        val showOmw = omwOpen(order.optString("status")) || omwAt(order) != null
+                        val showOmw = omwShow(order, omwAt(order))
                         OrderCard(order, onTap = { selectedOrder = order }, onMyWay = if (!showOmw) null else {
                             { OnMyWayButton(omwAt(order), order.optString("id") in omwBusy, onClick = { onMyWay(order) },
                                 modifier = Modifier.fillMaxWidth()) }
