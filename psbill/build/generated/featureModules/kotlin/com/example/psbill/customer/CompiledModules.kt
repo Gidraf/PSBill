@@ -2,6 +2,9 @@
 package com.example.psbill.customer
 
 object CompiledModules {
+    /** Build variant (e.g. owner | attendant), empty when the app has none. */
+    const val VARIANT: String = ""
+
     /** Every module compiled into this build. */
     val keys: Set<String> = setOf("matches", "wifi", "screens", "reports")
 

@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -24,7 +25,8 @@ object StaffAlertNotifier {
         "SMS_UNSENT" -> "sms"
         "VALUE_PLAN_DELIVER", "BAD_FEEDBACK" -> "orders"
         "VALUE_APPROVE", "VALUE_REPLY", "VALUE_REWARD", "VALUE_PLAN_SIGNED", "SAVE_CONTACTS" -> "customers"
-        else -> if (kind?.startsWith("WA_") == true) "overview" else "stock"
+        "WATER_FILTER_DUE", "WATER_BALANCE", "DAILY_METER", "METER_READING_NEEDED" -> "stock"
+        else -> if (kind?.startsWith("WA_") == true) "inbox" else "stock"
     }
 
     private fun channel(context: Context) {
@@ -49,9 +51,11 @@ object StaffAlertNotifier {
             val times = a.optInt("times_notified", 1)
             now.put(id, times)
             if (seen.has(id) && seen.optInt(id) >= times) continue
-            val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-                putExtra(EXTRA_OPEN, screenFor(a.optString("kind")))
-            }
+            // explicit + CLEAR_TOP|SINGLE_TOP: a running app gets onNewIntent (the launcher intent only brought the
+            // task to the front and dropped the extra, so taps never opened the screen)
+            val open: Intent? = Intent().setClassName(context.packageName, "com.example.psbill.MainActivity")
+                .putExtra(EXTRA_OPEN, screenFor(a.optString("kind")))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pi = open?.let {
                 PendingIntent.getActivity(context, id.hashCode(), it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             }

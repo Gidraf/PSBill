@@ -66,6 +66,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Reply / Mark as read on a message notification (SmsNotify.kt) -->
+        <receiver
+            android:name="com.example.psbill.modules.sms.SmsActionReceiver"
+            android:exported="false" />
+
         <!-- Required for Default SMS App: MMS Receiver -->
         <receiver
             android:name=".MmsReceiver"

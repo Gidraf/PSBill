@@ -299,6 +299,10 @@ class MainActivity : ComponentActivity() {
 
     private fun openFromIntent(i: Intent?) {
         i?.getStringExtra(com.example.psbill.core.StaffAlertNotifier.EXTRA_OPEN)?.let { openRequest.value = it }
+        // a message notification opens that conversation, an order notification that order
+        i?.getStringExtra("sms_thread")?.takeIf { it.isNotBlank() }?.let { com.example.psbill.core.OpenRequests.smsThread.value = it to "" }
+        i?.getStringExtra("order_id")?.takeIf { it.isNotBlank() }?.let { com.example.psbill.core.OpenRequests.order.value = it }
+        i?.getStringExtra("wa_chat")?.takeIf { it.isNotBlank() }?.let { com.example.psbill.core.OpenRequests.waChat.value = it }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1080,8 +1084,12 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(selectedKey) { com.example.psbill.core.ActivityLog.log("screen_open", screen = selectedKey, context = context) }
             val requestedScreen by openRequest
-            LaunchedEffect(requestedScreen) {
-                requestedScreen?.let { k -> if (drawerItems.any { it.key == k }) selectedKey = k; openRequest.value = null }
+            // cold start from a notification: wait until the menu is known, else the tap would land on the home screen
+            LaunchedEffect(requestedScreen, drawerItems.map { it.key }) {
+                val k = requestedScreen ?: return@LaunchedEffect
+                if (drawerItems.isEmpty()) return@LaunchedEffect
+                if (drawerItems.any { it.key == k }) selectedKey = k
+                openRequest.value = null
             }
             val doLogout: () -> Unit = {
                 com.example.psbill.core.ActivityLog.log("logout", context = context)

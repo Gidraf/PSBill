@@ -165,47 +165,9 @@ class AllSmsReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun showNotification(context: Context, sender: String, body: String) {
-        val channelId = "sms_notifications"
-        val notificationId = System.currentTimeMillis().toInt()
-
-        // Create Notification Channel (required for Android 8.0+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = "SMS Notifications"
-            val descriptionText = "Notifications for new incoming messages"
-            val importance = android.app.NotificationManager.IMPORTANCE_DEFAULT
-            val channel = android.app.NotificationChannel(channelId, name, importance).apply {
-                description = descriptionText
-            }
-            val notificationManager: android.app.NotificationManager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            notificationManager.createNotificationChannel(channel)
-        }
-
-        val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher) // Fallback to app icon
-            .setContentTitle("New SMS from $sender")
-            .setContentText(body)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-
-        try {
-            with(NotificationManagerCompat.from(context)) {
-                // Check for permission on Android 13+
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                        notify(notificationId, builder.build())
-                    } else {
-                        Log.w(TAG, "Notification permission not granted")
-                    }
-                } else {
-                    notify(notificationId, builder.build())
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error showing notification: ${e.message}")
-        }
-    }
+    /** One notification per conversation; a tap opens that chat, Reply / Mark as read work from the shade. */
+    private fun showNotification(context: Context, sender: String, body: String) =
+        com.example.psbill.modules.sms.SmsNotify.show(context, sender, body)
 
     private fun saveIncomingSmsToProvider(context: Context, sender: String, body: String, timestamp: Long) {
         try {

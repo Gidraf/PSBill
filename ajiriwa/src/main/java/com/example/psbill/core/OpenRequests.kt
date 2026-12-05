@@ -1,0 +1,13 @@
+package com.example.psbill.core
+
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** Things a notification asked the app to open, read by the screen that shows them (modules may be left out). */
+object OpenRequests {
+    /** SMS conversation (phone number / sender) to open in Messages: address to draft text. */
+    val smsThread = MutableStateFlow<Pair<String, String>?>(null)
+    /** Order id to open in Orders. */
+    val order = MutableStateFlow<String?>(null)
+    /** WhatsApp inbox chat (customer id) to open. */
+    val waChat = MutableStateFlow<String?>(null)
+}

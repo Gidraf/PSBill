@@ -16,7 +16,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,7 +47,7 @@ import java.io.IOException
 
 object SmsFeature : FeatureModule() {
     override val slug = "sms"
-    override val nav = NavModule("sms", "SMS Engine", Icons.Filled.Email, order = 30)
+    override val nav = NavModule("sms", "Messages", Icons.Filled.Sms, order = 30)
     override val syncStreams get() = SmsSync.streams
     override val restoreWriters get() = SmsRestore.writers
 
@@ -55,12 +56,22 @@ object SmsFeature : FeatureModule() {
     @Composable
     override fun Content(ctx: ModuleContext) {
         val prompt = rememberSmsPermissionPrompt()
-        SmsEngineScreen(
-            server = ctx.server,
-            headers = ctx.headers,
-            isAdmin = ctx.isAdmin,
-            onRequestPermissions = prompt,
-        )
+        var engine by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        if (engine) {
+            androidx.activity.compose.BackHandler { engine = false }
+            Column(Modifier.fillMaxSize()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { engine = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to messages") }
+                    Text("SMS engine & sync", style = MaterialTheme.typography.titleMedium)
+                }
+                SmsEngineScreen(
+                    server = ctx.server,
+                    headers = ctx.headers,
+                    isAdmin = ctx.isAdmin,
+                    onRequestPermissions = prompt,
+                )
+            }
+        } else MessagesScreen(ctx, askPermissions = prompt, openEngine = { engine = true })
     }
 
     /** Ask for SMS permissions / default-SMS role once per sign-in and keep the engine running. */
@@ -78,11 +89,9 @@ object SmsFeature : FeatureModule() {
     override fun TopBarAction(ctx: ModuleContext) {
         if (!ctx.canSendSms) return
         var open by remember { mutableStateOf(false) }
-        Button(
-            onClick = { open = true },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
-            modifier = Modifier.padding(end = 4.dp)
-        ) { Text("SMS", color = Color.White, fontSize = 12.sp) }
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.Sms, "Send an SMS", tint = com.example.psbill.ui.theme.AjiriwaColors.Primary)
+        }
         if (open) SmsComposeDialog(ctx) { open = false }
     }
 
@@ -163,8 +172,8 @@ object SmsFeature : FeatureModule() {
 
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = Color(0xFF161E2F),
-            title = { Text("Send SMS", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = com.example.psbill.ui.theme.AjiriwaColors.Surface,
+            title = { Text("Send SMS", fontWeight = FontWeight.Bold) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
@@ -174,7 +183,7 @@ object SmsFeature : FeatureModule() {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF4FC3F7), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
                     )
                     OutlinedTextField(
                         value = smsMessage,
@@ -182,7 +191,7 @@ object SmsFeature : FeatureModule() {
                         label = { Text("Message") },
                         modifier = Modifier.fillMaxWidth().height(100.dp),
                         maxLines = 5,
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF4FC3F7), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val parts = if (smsMessage.isEmpty()) 0 else (smsMessage.length + 152) / 153
@@ -231,13 +240,13 @@ object SmsFeature : FeatureModule() {
                         })
                     },
                     enabled = !isSending,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4FC3F7))
+                    colors = ButtonDefaults.buttonColors(containerColor = com.example.psbill.ui.theme.AjiriwaColors.Primary)
                 ) {
-                    if (isSending) CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(16.dp))
-                    else Text("Send", color = Color.Black, fontWeight = FontWeight.Bold)
+                    if (isSending) CircularProgressIndicator(color = com.example.psbill.ui.theme.AjiriwaColors.OnPrimary, modifier = Modifier.size(16.dp))
+                    else Text("Send", fontWeight = FontWeight.Bold)
                 }
             },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Color.Gray) } }
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
         )
     }
 }
