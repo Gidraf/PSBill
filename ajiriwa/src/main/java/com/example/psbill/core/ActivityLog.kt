@@ -157,8 +157,12 @@ object ActivityLog {
     }
 
     /** The shared HTTP client: every write call made through it is logged. */
-    val client: OkHttpClient get() = base
+    val client: OkHttpClient get() = testClient ?: base
+
+    /** Screenshot tests only: answers every call with sample data (never set in the app). */
+    @androidx.annotation.VisibleForTesting
+    var testClient: OkHttpClient? = null
 
     /** Builder sharing the pool + logging, for screens needing other timeouts. */
-    fun builder(): OkHttpClient.Builder = base.newBuilder()
+    fun builder(): OkHttpClient.Builder = client.newBuilder()
 }

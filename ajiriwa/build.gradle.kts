@@ -55,6 +55,21 @@ val releaseKeystore = System.getenv("ANDROID_KEYSTORE_PATH")?.let { file(it) }?.
 
 android {
     namespace = "com.example.psbill"
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("roborazzi.test.record", "true")
+            it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            // screenshot tests only run when asked: -Pscreens
+            if (!project.hasProperty("screens")) it.exclude("**/screenshots/**")
+            it.maxHeapSize = "3g"
+            // behind a TLS-inspecting proxy Robolectric's runtime download needs the same trust store as Gradle
+            System.getProperty("javax.net.ssl.trustStore")?.let { ts ->
+                it.systemProperty("javax.net.ssl.trustStore", ts)
+                it.systemProperty("javax.net.ssl.trustStorePassword", System.getProperty("javax.net.ssl.trustStorePassword") ?: "changeit")
+            }
+        }
+    }
     compileSdk = 35
 
     defaultConfig {
@@ -183,6 +198,13 @@ dependencies {
     implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     testImplementation(libs.junit)
+    // UI pictures without an emulator: ./gradlew :ajiriwa:testDebugUnitTest -Pscreens (see docs/SCREENSHOTS.md)
+    testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.46.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.46.1")
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
