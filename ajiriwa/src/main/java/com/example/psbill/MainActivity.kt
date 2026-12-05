@@ -277,6 +277,7 @@ class MainActivity : ComponentActivity() {
         com.example.psbill.core.ActivityLog.init(this)
         com.example.psbill.core.AppUpdater.restore(this)
         com.example.psbill.ui.theme.ThemePrefs.load(this)
+        com.example.psbill.ui.theme.BrandPrefs.load(this)
         openFromIntent(intent)
 
         setContent {
@@ -481,6 +482,20 @@ class MainActivity : ComponentActivity() {
                         ?: return
                     getSharedPreferences("AttenderPrefs", Context.MODE_PRIVATE).edit().putBoolean("is_water", water).apply()
                     runOnUiThread { isWaterShop = water }
+                }
+            })
+        }
+
+        // White label: the business's name, logo and colour (both builds), on every sign-in and app start.
+        LaunchedEffect(authToken, partnerId) {
+            if (authToken.isEmpty() || partnerId.isEmpty()) return@LaunchedEffect
+            val req = Request.Builder().url("${apiBaseUrl(serverDomain)}/api/v1/app-brand").headers(getHeaders()).build()
+            client.newCall(req).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {}
+                override fun onResponse(call: Call, response: Response) {
+                    val brand = response.use { r -> if (r.isSuccessful) runCatching { JSONObject(r.body?.string().orEmpty()) }.getOrNull() else null }
+                        ?: return
+                    runOnUiThread { com.example.psbill.ui.theme.BrandPrefs.save(context, brand) }
                 }
             })
         }
@@ -1097,6 +1112,7 @@ class MainActivity : ComponentActivity() {
                 com.example.psbill.core.ApiCache.clear(context)
                 com.example.psbill.core.CompiledModules.features.forEach { runCatching { it.onLogout(context) } }
                 com.example.psbill.core.DeviceAgent.onLogout(context)
+                com.example.psbill.ui.theme.BrandPrefs.clear(context)
                 authToken = ""
                 partnerId = ""
                 userJson = ""
@@ -1112,7 +1128,7 @@ class MainActivity : ComponentActivity() {
             // always-on phone agent: continuous location + sync heartbeat
             com.example.psbill.ui.DeviceAgentEffects(moduleCtx)
             com.example.psbill.ui.AppShell(
-                brandName = displayName,
+                brandName = com.example.psbill.ui.theme.BrandPrefs.name.ifBlank { displayName },
                 subtitle = roleLabel,
                 items = drawerItems,
                 bottomKeys = bottomKeys,

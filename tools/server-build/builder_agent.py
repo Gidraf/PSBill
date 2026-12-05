@@ -255,6 +255,35 @@ def build_winagent(job):
         shutil.rmtree(work, ignore_errors=True)
 
 
+BRAND_ICON_MAX = 5 * 1024 * 1024
+
+
+def write_brand(app, brand):
+    """<repo>/<app>/build/brand/{brand.properties, icon.png} for a white-label build (paths as seen in Docker)."""
+    d = os.path.join(REPO_DIR, app, "build", "brand")
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d, exist_ok=True)
+    icon = ""
+    url = str(brand.get("icon_url") or "")
+    if url.startswith("https://") or url.startswith("http://"):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ajiriwa-builder"}),
+                                        timeout=30) as r:
+                data = r.read(BRAND_ICON_MAX + 1)
+            if len(data) <= BRAND_ICON_MAX and (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"):
+                with open(os.path.join(d, "icon.png"), "wb") as f:
+                    f.write(data)
+                icon = f"/src/{app}/build/brand/icon.png"
+        except Exception as e:
+            log(f"brand icon not downloaded ({e}): building with the colour only")
+
+    def prop(v):   # java.util.Properties escaping, ASCII only
+        v = str(v or "").encode("ascii", "ignore").decode()
+        return v.replace("\\", "\\\\").replace("\n", " ").replace("=", "\\=").replace(":", "\\:")
+    with open(os.path.join(d, "brand.properties"), "w", encoding="ascii") as f:
+        f.write(f"name={prop(brand.get('name'))}\ncolor={prop(brand.get('color'))}\nicon={icon}\n")
+
+
 def run_job(job):
     jid, app = job["id"], job["app"]
     if app == "winagent":
@@ -287,6 +316,11 @@ def run_job(job):
         mod_flag = f"-P{app}.modules={modules}" if modules else ""
         if app in VARIANT_APPS:
             mod_flag += f" -P{app}.variant={variant}"
+        branded = bool(job.get("brand")) and app == "ajiriwa"
+        if branded:
+            # white label (CVPAP app_brand): the partner's name, colour and logo; read by ajiriwa/build.gradle.kts
+            write_brand(app, job["brand"])
+            mod_flag += f" -P{app}.brandFile=/src/{app}/build/brand/brand.properties"
         inner = (
             "set -e\n"
             "printf 'sdk.dir=/opt/android-sdk\\n' > local.properties\n"
@@ -324,7 +358,7 @@ def run_job(job):
         progress(jid, "Uploading", list(tail)[-60:])
         subject = git("log", "-1", "--pretty=%s")[:300]
         status, res = upload(jid, apk, {"version_code": code, "version_name": name, "git_commit": commit,
-                                        "notes": subject, "variant": variant,
+                                        "notes": subject, "variant": variant, "branded": "1" if branded else "",
                                         "log": "\n".join(list(tail)[-60:])})
         if status >= 300:
             raise RuntimeError(f"upload refused: {res.get('error') or status}")
@@ -337,6 +371,7 @@ def run_job(job):
             pass
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(os.path.join(REPO_DIR, app, "build", "brand"), ignore_errors=True)
 
 
 # ── main loop ────────────────────────────────────────────────────────────────
@@ -436,7 +471,8 @@ def main():
                     auto_builds(state["head"])
                     auto_preset_builds(state["head"])
             # variants=True: this agent passes -P<app>.variant, so CVPAP may hand it owner builds
-            status, job = api("/api/v1/app-builds/worker/claim", {"name": NAME, "variants": True})
+            # brands=True: this agent applies white-label name / colour / icon (app_brand), so CVPAP may hand it those
+            status, job = api("/api/v1/app-builds/worker/claim", {"name": NAME, "variants": True, "brands": True})
             if status == 200 and job.get("id"):
                 state["busy"] = True
                 log(f"job {job['id']}: {job['app']} {job.get('modules')}")

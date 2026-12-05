@@ -130,6 +130,95 @@ object ThemePrefs {
     }
 }
 
+/**
+ * White label (owner 2026-12-05): the business's own name, logo and colour, from GET /api/v1/app-brand after sign-in
+ * (CVPAP app_brand: Settings -> Your phone app + Logo and photos). Kept on the phone so the next start is already
+ * branded; cleared on sign-out. Works on the owner and the attendant build; branded builds also carry the launcher
+ * name + icon.
+ */
+object BrandPrefs {
+    private const val PREFS = "AjiriwaBrand"
+    var name by mutableStateOf("")
+        private set
+    var logoUrl by mutableStateOf("")
+        private set
+    /** ARGB of the business colour, null = Ajiriwa blue. */
+    var color by mutableStateOf<Int?>(null)
+        private set
+
+    fun load(context: Context) {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        name = p.getString("name", "") ?: ""
+        logoUrl = p.getString("logo", "") ?: ""
+        color = if (p.contains("color")) p.getInt("color", 0) else null
+    }
+
+    /** From the /api/v1/app-brand JSON. */
+    fun save(context: Context, json: org.json.JSONObject) {
+        name = json.optString("name", "").trim()
+        logoUrl = json.optString("logo_url", "").takeIf { it != "null" }?.trim().orEmpty()
+        color = parseColor(json.optString("color", ""))
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+            putString("name", name); putString("logo", logoUrl)
+            color?.let { putInt("color", it) } ?: remove("color")
+            apply()
+        }
+    }
+
+    fun clear(context: Context) {
+        name = ""; logoUrl = ""; color = null
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
+    fun parseColor(raw: String?): Int? {
+        val h = raw?.trim()?.removePrefix("#") ?: return null
+        if (!Regex("[0-9a-fA-F]{6}").matches(h)) return null
+        return (0xFF000000.toInt()) or h.toInt(16)
+    }
+}
+
+private fun mix(a: Color, b: Color, t: Float) = Color(
+    red = a.red + (b.red - a.red) * t, green = a.green + (b.green - a.green) * t, blue = a.blue + (b.blue - a.blue) * t, alpha = 1f,
+)
+
+private fun lum(c: Color) = 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue
+
+/**
+ * The palette with the business colour as the brand: primary, its container and the colours on it. Very light colours
+ * are darkened in the light theme (and very dark ones lightened in the dark theme) so text and buttons stay readable;
+ * good / attention / wrong keep their own colours.
+ */
+fun brandPalette(base: AjiriwaPalette, argb: Int?): AjiriwaPalette {
+    if (argb == null) return base
+    var c = Color(argb)
+    val white = Color.White; val black = Color.Black
+    return if (!base.dark) {
+        while (lum(c) > 0.45f) c = mix(c, black, 0.15f)
+        AjiriwaPalette(
+            dark = false, canvas = base.canvas, surface = base.surface, surfaceAlt = base.surfaceAlt, surfaceHigh = base.surfaceHigh,
+            surfaceHighest = base.surfaceHighest, border = base.border, borderVariant = base.borderVariant,
+            primary = c, primaryAccent = mix(c, white, 0.12f), primaryDim = mix(c, black, 0.18f),
+            primaryContainer = mix(c, white, 0.86f), onPrimaryContainer = mix(c, black, 0.62f), onPrimary = white,
+            secondary = base.secondary, secondaryContainer = base.secondaryContainer, onSecondaryContainer = base.onSecondaryContainer,
+            tertiary = base.tertiary, success = base.success, warning = base.warning, danger = base.danger,
+            errorContainer = base.errorContainer, onErrorContainer = base.onErrorContainer,
+            textPrimary = base.textPrimary, textSecondary = base.textSecondary, textMuted = base.textMuted,
+        )
+    } else {
+        while (lum(c) < 0.18f) c = mix(c, white, 0.15f)
+        AjiriwaPalette(
+            dark = true, canvas = base.canvas, surface = base.surface, surfaceAlt = base.surfaceAlt, surfaceHigh = base.surfaceHigh,
+            surfaceHighest = base.surfaceHighest, border = base.border, borderVariant = base.borderVariant,
+            primary = mix(c, white, 0.40f), primaryAccent = c, primaryDim = mix(c, black, 0.15f),
+            primaryContainer = mix(c, black, 0.62f), onPrimaryContainer = mix(c, white, 0.82f), onPrimary = mix(c, black, 0.80f),
+            secondary = base.secondary, secondaryContainer = base.secondaryContainer, onSecondaryContainer = base.onSecondaryContainer,
+            tertiary = base.tertiary, success = base.success, warning = base.warning, danger = base.danger,
+            errorContainer = base.errorContainer, onErrorContainer = base.onErrorContainer,
+            textPrimary = base.textPrimary, textSecondary = base.textSecondary, textMuted = base.textMuted,
+        )
+    }
+}
+
 private val Sans = FontFamily.SansSerif
 
 /** Tabular figures: amounts and litres line up in lists and do not jump while they count. */
@@ -182,7 +271,8 @@ fun AjiriwaTheme(content: @Composable () -> Unit) {
         "dark" -> true
         else -> isSystemInDarkTheme()
     }
-    val palette = if (dark) DarkPalette else LightPalette
+    val brandColor = BrandPrefs.color
+    val palette = androidx.compose.runtime.remember(dark, brandColor) { brandPalette(if (dark) DarkPalette else LightPalette, brandColor) }
     // set before any child reads a colour, so the first frame already has the right one
     if (AjiriwaColors.palette !== palette) AjiriwaColors.palette = palette
     val view = androidx.compose.ui.platform.LocalView.current

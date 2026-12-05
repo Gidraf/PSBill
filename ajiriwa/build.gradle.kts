@@ -1,3 +1,10 @@
+import java.awt.Color as AwtColor
+import java.awt.GradientPaint
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import java.util.Properties
+import javax.imageio.ImageIO
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -45,7 +52,94 @@ logger.lifecycle("[ajiriwa] brand: $appBrand")
 // "Ajiriwa Attendant" / "Ajiriwa Owner" (brand name from src/brands/<brand>/res/values/strings.xml).
 val brandAppName: String = Regex("""<string name="app_name">([^<]+)</string>""")
     .find(file("src/brands/$appBrand/res/values/strings.xml").readText())?.groupValues?.get(1)?.trim() ?: "Ajiriwa"
-val appLabel = "$brandAppName ${if (appVariant == "owner") "Owner" else "Attendant"}"
+// ── White label (owner 2026-12-05): -Pajiriwa.brandFile=<brand.properties> (written by the builder agent from
+// CVPAP app_brand: name, color #RRGGBB, icon = the partner's logo PNG). Generates a res dir that REPLACES
+// src/brands/<brand>/res: app_name, a background in the partner's colour, the logo as the launcher foreground (no
+// logo = the brand's own mark on their colour). Launcher: "<Name>" on the business phone, "<Name> Owner" on the
+// owner build. Same applicationId + signing key, so it installs over the shared build.
+val brandProps: Properties? = (findProperty("ajiriwa.brandFile") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+    ?.let { path -> file(path).takeIf { it.exists() } ?: throw GradleException("ajiriwa.brandFile not found: $path") }
+    ?.let { f -> Properties().apply { f.reader(Charsets.UTF_8).use { load(it) } } }
+val whiteLabelName: String? = brandProps?.getProperty("name")?.trim()?.replace(Regex("[^A-Za-z0-9 &'.\\-]"), "")
+    ?.take(30)?.trim()?.takeIf { it.isNotEmpty() }
+val whiteLabelRes: File? = brandProps?.let { props ->
+    System.setProperty("java.awt.headless", "true")
+    val out = layout.buildDirectory.dir("generated/whiteLabel/res").get().asFile
+    out.deleteRecursively()
+    val hex = props.getProperty("color")?.trim()?.removePrefix("#")?.takeIf { Regex("[0-9a-fA-F]{6}").matches(it) } ?: "1B5FD0"
+    val base = AwtColor(hex.toInt(16))
+    val dark = AwtColor((base.red * 0.55).toInt(), (base.green * 0.55).toInt(), (base.blue * 0.55).toInt())
+    fun argb(c: AwtColor) = "#FF%02X%02X%02X".format(c.red, c.green, c.blue)
+    fun put(rel: String, text: String) = File(out, rel).apply { parentFile.mkdirs(); writeText(text) }
+    val esc = (whiteLabelName ?: brandAppName).replace("&", "&amp;").replace("'", "\\'").replace("<", "&lt;")
+    put("values/strings.xml", "<resources>\n    <string name=\"app_name\">$esc</string>\n</resources>\n")
+    put("drawable-v24/ic_launcher_background.xml", """<?xml version="1.0" encoding="utf-8"?>
+<!-- GENERATED (white label) by ajiriwa/build.gradle.kts -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108">
+                <item android:offset="0" android:color="${argb(base)}"/>
+                <item android:offset="1" android:color="${argb(dark)}"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
+""")
+    val logo: BufferedImage? = props.getProperty("icon")?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { File(it) }?.takeIf { it.exists() }
+        ?.let { runCatching { ImageIO.read(it) }.getOrNull() }
+    val densities = mapOf("mdpi" to 1.0, "hdpi" to 1.5, "xhdpi" to 2.0, "xxhdpi" to 3.0, "xxxhdpi" to 4.0)
+    fun draw(img: BufferedImage, size: Int, box: Double, bg: Boolean, round: Boolean): BufferedImage {
+        val o = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+        val g = o.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+        if (bg) {
+            g.paint = GradientPaint(0f, 0f, base, size.toFloat(), size.toFloat(), dark)
+            if (round) g.fillOval(0, 0, size, size) else g.fillRoundRect(0, 0, size, size, size / 4, size / 4)
+        }
+        // the logo sits on a white rounded plate so dark and light logos both read on any colour
+        val plate = (size * box).toInt()
+        val px = (size - plate) / 2
+        g.color = AwtColor.WHITE
+        g.fillRoundRect(px, px, plate, plate, plate / 3, plate / 3)
+        val inner = plate * 0.80
+        val scale = minOf(inner / img.width, inner / img.height)
+        val w = (img.width * scale).toInt(); val h = (img.height * scale).toInt()
+        g.drawImage(img, (size - w) / 2, (size - h) / 2, w, h, null)
+        g.dispose()
+        return o
+    }
+    val brandRes = file("src/brands/$appBrand/res")
+    if (logo != null) {
+        for ((d, f) in densities) {
+            val fg = File(out, "mipmap-$d/ic_launcher_fg.png").apply { parentFile.mkdirs() }
+            ImageIO.write(draw(logo, (108 * f).toInt(), 0.56, bg = false, round = false), "png", fg)
+            ImageIO.write(draw(logo, (48 * f).toInt(), 0.70, bg = true, round = false), "png", File(out, "mipmap-$d/ic_launcher.png"))
+            ImageIO.write(draw(logo, (48 * f).toInt(), 0.66, bg = true, round = true), "png", File(out, "mipmap-$d/ic_launcher_round.png"))
+        }
+        val adaptive = """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_fg" />
+</adaptive-icon>
+"""
+        put("mipmap-anydpi-v26/ic_launcher.xml", adaptive)
+        put("mipmap-anydpi-v26/ic_launcher_round.xml", adaptive)
+    } else {
+        // no logo yet: the brand's own white mark on the partner's colour (old launchers keep the brand's pictures)
+        brandRes.walkTopDown().filter { it.isFile && (it.name.startsWith("ic_launcher.") || it.name.startsWith("ic_launcher_round.") || it.name == "ic_launcher_foreground.xml") }
+            .forEach { it.copyTo(File(out, it.relativeTo(brandRes).path), overwrite = true) }
+    }
+    logger.lifecycle("[ajiriwa] white label: ${whiteLabelName ?: brandAppName}, #$hex, logo ${if (logo != null) "yes" else "no"}")
+    out
+}
+val appLabel = if (whiteLabelName != null) {
+    if (appVariant == "owner") "$whiteLabelName Owner" else whiteLabelName
+} else "$brandAppName ${if (appVariant == "owner") "Owner" else "Attendant"}"
 logger.lifecycle("[ajiriwa] launcher name: $appLabel")
 
 // ── Release version + signing (set by tools/server-build; local builds stay 1 / unsigned) ──
@@ -113,7 +207,7 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.directories.add(moduleGenSrc.path)
-            res.directories.add("src/brands/$appBrand/res")
+            res.directories.add(whiteLabelRes?.path ?: "src/brands/$appBrand/res")
             enabledModules.forEach { module ->
                 kotlin.directories.add("src/module/$module/java")
                 if (file("src/module/$module/res").exists()) res.directories.add("src/module/$module/res")

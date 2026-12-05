@@ -20,6 +20,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,7 +83,7 @@ fun AppShell(
                 navigationIcon = {
                     if (!inBottom && selectedKey != MORE_KEY) IconButton(onClick = { onSelect(MORE_KEY) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = AjiriwaColors.TextPrimary)
-                    }
+                    } else BrandMark(brandName, size = 36.dp, modifier = Modifier.padding(start = Space.md, end = Space.xs))
                 },
                 actions = { topBarActions() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AjiriwaColors.Canvas, scrolledContainerColor = AjiriwaColors.Surface),
@@ -138,7 +140,7 @@ private fun MoreHub(brandName: String, subtitle: String, items: List<NavModule>,
         item {
             AppCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(brandName, size = 48.dp)
+                    BrandMark(brandName, size = 48.dp)
                     Spacer(Modifier.width(Space.md))
                     Column(Modifier.weight(1f)) {
                         Text(brandName, style = MaterialTheme.typography.titleMedium, color = AjiriwaColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -185,5 +187,27 @@ private fun MoreHub(brandName: String, subtitle: String, items: List<NavModule>,
                 ListRow("Sign out", leading = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = AjiriwaColors.Danger) }, onClick = onLogout)
             }
         }
+    }
+}
+
+
+/** The business's logo (white label, BrandPrefs), else its initials in the brand colour. */
+@Composable
+fun BrandMark(name: String, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    val logo = com.example.psbill.ui.theme.BrandPrefs.logoUrl
+    if (logo.isBlank()) {
+        Avatar(name, modifier, size = size)
+        return
+    }
+    androidx.compose.foundation.layout.Box(
+        modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(size / 4))
+            .background(androidx.compose.ui.graphics.Color.White),
+        contentAlignment = Alignment.Center,
+    ) {
+        coil.compose.SubcomposeAsyncImage(
+            model = logo, contentDescription = name, modifier = Modifier.fillMaxSize().padding(size / 10),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            error = { Avatar(name, size = size) },
+        )
     }
 }
