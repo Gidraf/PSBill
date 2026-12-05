@@ -131,7 +131,7 @@ fun CreateOrderScreen(
 
     fun loadProducts() {
         isFetchingProducts = true
-        val url = "$base/api/v1/products?limit=100"
+        val url = "$base/api/v1/products?limit=100&with_bundles=1"
         val request = Request.Builder().url(url).headers(getEffectiveHeaders()).get().build()
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {

@@ -180,8 +180,15 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
 private fun ItemsEditor(base: String, headers: () -> Headers, order: JSONObject, editable: Boolean, busy: Boolean, save: (JSONArray, String) -> Unit) {
     val start = remember(order.optString("id"), order.optString("amount")) {
         val arr = order.optJSONArray("item") ?: JSONArray()
-        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
-            Line(it.optString("product_id"), it.optString("product_name", it.optString("name")), it.optInt("quantity", 1), it.optDouble("unit_price", 0.0).takeIf { p -> !p.isNaN() } ?: 0.0)
+        // parts of a bundle (bundle_id on the line) fold back into one bundle row; the server expands it again
+        val seen = mutableSetOf<String>()
+        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull {
+            val bid = it.optString("bundle_id")
+            if (bid.isNotBlank() && bid != "null") {
+                if (!seen.add(bid + "|" + it.optString("bundle_line"))) null
+                else Line(bid, it.optString("bundle_name").ifBlank { "Bundle" }, it.optInt("bundle_qty", 1),
+                    it.optDouble("bundle_unit_price", 0.0).takeIf { p -> !p.isNaN() } ?: 0.0)
+            } else Line(it.optString("product_id"), it.optString("product_name", it.optString("name")), it.optInt("quantity", 1), it.optDouble("unit_price", 0.0).takeIf { p -> !p.isNaN() } ?: 0.0)
         }
     }
     var lines by remember(start) { mutableStateOf(start) }
@@ -189,10 +196,10 @@ private fun ItemsEditor(base: String, headers: () -> Headers, order: JSONObject,
     var products by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var search by remember { mutableStateOf("") }
     LaunchedEffect(editable) {
-        if (editable) orderCall(base, headers(), "/api/v1/products?limit=200", "GET", null) { ok, text, _ ->
+        if (editable) orderCall(base, headers(), "/api/v1/products?limit=200&with_bundles=1", "GET", null) { ok, text, _ ->
             if (ok) runCatching {
                 val root = if (text.trimStart().startsWith("[")) JSONObject().put("products", JSONArray(text)) else JSONObject(text)
-                val arr = root.optJSONArray("products") ?: root.optJSONArray("items") ?: JSONArray()
+                val arr = root.optJSONArray("products") ?: root.optJSONArray("data") ?: root.optJSONArray("items") ?: JSONArray()
                 products = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
             }
         }
