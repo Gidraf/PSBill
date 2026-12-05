@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.psbill.core.ActivityLog
+import com.example.psbill.core.AppVariant
 import com.example.psbill.core.ModuleContext
 import com.example.psbill.ui.theme.AjiriwaColors
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +61,9 @@ import kotlin.math.sin
  * needle points at, or turn the needle / roll a drum with a finger. Turning carries like the real meter
  * (MeterWheels): a dial passing 9 -> 0 moves the next bigger wheel on by one, and back. The reading shown is always
  * exactly the wheels. Litres since the last reading are worked out as they turn the dials. Nobody can skip it (owner 2026-11-26),
- * not even the owner; offline the last answer is kept and the phone stays locked until it can check.
+ * not even the owner on the business phone; offline the last answer is kept and the phone stays locked until it can check.
+ * The OWNER build (owners' personal phones, AppVariant.isOwner) is never locked (owner 2026-12-05): a due meter shows a
+ * "Meter reading due" bar that opens the same screen, closable; the attendant phone stays locked as before.
  * Cash is OPTIONAL and separate (owner 2026-11-27): after closing time (or for a worked day never counted) a small bar
  * offers "Count cash" with the system's estimate (orders, M-Pesa, water metered); the meter screen never asks for cash.
  */
@@ -93,6 +96,7 @@ internal fun DailyCheckGate(ctx: ModuleContext) {
     var netError by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableIntStateOf(0) }
     var cashOpen by remember { mutableStateOf(false) }
+    var meterOpen by remember { mutableStateOf(false) }
     var reminderHiddenUntil by remember { mutableLongStateOf(0L) }
     fun keep(j: JSONObject) { status = j; fresh = true; netError = null; prefs.edit().putString("status", j.toString()).apply() }
 
@@ -115,6 +119,28 @@ internal fun DailyCheckGate(ctx: ModuleContext) {
     // due (24 h after its last reading, by the phone clock) locks too; a fresh answer wins over a wrong phone clock.
     val dueByClock = !fresh && s.optJSONArray("meters").objects().any { m ->
         isoMillis(m.optString("next_due"))?.let { it <= System.currentTimeMillis() } ?: false
+    }
+    if (AppVariant.isOwner && (s.optBoolean("blocking") || dueByClock)) {
+        // owner 2026-12-05: never lock the owner's own phone; offer the reading instead
+        if (meterOpen && fresh) {
+            DailyCheckScreen(ctx, s, cashOnly = false, onSaved = { keep(it); meterOpen = false }, onClose = { meterOpen = false })
+            return
+        }
+        if (fresh && s.optBoolean("blocking")) {
+            Box(Modifier.fillMaxSize().navigationBarsPadding().padding(12.dp), contentAlignment = Alignment.BottomCenter) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF92400E)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Meter reading due", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("The shop phone stays locked until it is read", color = Color(0xFFFDE68A), fontSize = 12.sp)
+                    }
+                    Button(onClick = { meterOpen = true }) { Text("Read") }
+                }
+            }
+        }
+        return
     }
     if (s.optBoolean("blocking") || dueByClock) {
         if (!fresh) WaitingForCheck(netError) { tick++ }
