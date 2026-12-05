@@ -23,11 +23,16 @@ import org.osmdroid.views.overlay.Polygon
 /** A place on the map: a customer, a stop, the shop. */
 data class MapPin(val lat: Double, val lng: Double, val title: String, val color: Color, val subtitle: String? = null, val big: Boolean = false)
 
-private fun initOsm(context: Context) {
-    // OSM tile servers require an identifying user agent; tiles are cached on the phone
+/**
+ * OSM tile servers answer 403 ("Access blocked") to a missing or generic user agent, and `load()` resets the agent
+ * from saved prefs, so the agent is set AFTER loading: the app's own name + version + contact site.
+ */
+fun initMaps(context: Context) {
     Configuration.getInstance().apply {
-        userAgentValue = context.packageName
         load(context, context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
+        val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1"
+        userAgentValue = "Ajiriwa/$version (Android; +https://ajiriwa.gidraf.dev)"
+        additionalHttpRequestProperties["Referer"] = "https://ajiriwa.gidraf.dev/"
     }
 }
 
@@ -40,7 +45,7 @@ fun PinsMap(pins: List<MapPin>, modifier: Modifier = Modifier, path: List<Pair<D
             onPin: ((MapPin) -> Unit)? = null) {
     val context = LocalContext.current
     val map = remember {
-        initOsm(context)
+        initMaps(context)
         MapView(context).apply {
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)

@@ -33,19 +33,11 @@ internal fun minutes(s: Double?): String = when {
     else -> "${(s / 3600).toInt()} h ${((s % 3600) / 60).toInt()} min"
 }
 
-private fun initOsm(context: Context) {
-    // OSM tile servers require an identifying user agent.
-    Configuration.getInstance().apply {
-        userAgentValue = context.packageName
-        load(context, context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
-    }
-}
-
 @Composable
 private fun rememberMapView(): MapView {
     val context = LocalContext.current
     val map = remember {
-        initOsm(context)
+        com.example.psbill.ui.components.initMaps(context)
         MapView(context).apply {
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
