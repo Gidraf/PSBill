@@ -12,6 +12,9 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
@@ -67,11 +70,14 @@ object AppModules {
     val businessNav = NavModule("business", "Business settings", Icons.Filled.Tune, order = 100)
     /** Each shop / business line: its phones, attendants, SMS + calls per phone (web: Phones & Sync -> By business). */
     val businessesNav = NavModule("businesses", "Businesses", Icons.Filled.Store, order = 94)
+    val photosNav = NavModule("photos", "Logo & photos", Icons.Filled.PhotoLibrary, order = 101)
+    val rolesNav = NavModule("roles", "Roles", Icons.Filled.AdminPanelSettings, order = 102)
+    val setupNav = NavModule("setup", "Shop setup", Icons.Filled.Checklist, order = 103)
 
     /** Water-shop screens (the web's water menu): Today replaces the generic Dashboard there. */
-    val waterOnlyKeys = setOf("today", "board")
+    val waterOnlyKeys = setOf("today", "board", "setup")
     /** Screens only the owner opens (money, staff, settings); attendants never see them. */
-    val ownerOnlyKeys = setOf("today", "usage", "staff", "billing", "business", "businesses")
+    val ownerOnlyKeys = setOf("today", "usage", "staff", "billing", "business", "businesses", "photos", "roles", "setup")
 
     /** Every nav item compiled into this build, in drawer order. */
     val partnerNav: List<NavModule>
@@ -79,7 +85,7 @@ object AppModules {
             builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav +
             // Phone apps = launcher mode + PhoneLock of the BUSINESS phone; never on an owner's personal phone
             (if (AppVariant.isOwner) emptyList() else listOf(appsNav)) +
-            listOf(todayNav, boardNav, inboxNav, usageNav, staffNav, billingNav, businessNav, businessesNav))
+            listOf(todayNav, boardNav, inboxNav, usageNav, staffNav, billingNav, businessNav, businessesNav, photosNav, rolesNav, setupNav))
             .sortedBy { it.order }
 
     /**

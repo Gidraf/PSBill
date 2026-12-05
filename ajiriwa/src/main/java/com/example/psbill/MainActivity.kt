@@ -1252,6 +1252,9 @@ class MainActivity : ComponentActivity() {
                         "billing" -> com.example.psbill.ui.screens.BillingScreen(moduleCtx)
                         "business" -> com.example.psbill.ui.screens.BusinessSettingsScreen(moduleCtx)
                         "businesses" -> com.example.psbill.ui.screens.BusinessesScreen(moduleCtx)
+                        "photos" -> com.example.psbill.ui.screens.BusinessPhotosScreen(moduleCtx)
+                        "roles" -> com.example.psbill.ui.screens.RolesScreen(moduleCtx)
+                        "setup" -> com.example.psbill.ui.screens.WaterSetupScreen(moduleCtx)
                         "apps" -> com.example.psbill.ui.AppsScreen(owner = staffRole != "attendant")
                         "settings" -> SettingsTab(
                             partner = partnerId,

@@ -44,10 +44,11 @@ no longer used; `AppShell.kt` replaces it).
 | Phones → Tokens, airtime & usage | `GET /mobile/<pid>/usage` | **Usage & airtime** | owner | NEW |
 | SMS | phone gateway | SMS Engine | all | existed |
 | Settings (hub) | `GET|PUT /business-config/<pid>` | **Business settings** (schema-driven: switches, numbers, text, templates, times, choices; lists/services read-only) | owner | NEW |
-| Settings → logo & photos | `/settings/images` | — | owner | NOT yet |
+| Settings → logo & photos | `/settings/images` | **Logo & photos** (logo upload/remove, photos grid, caption/kind, delete) | owner | NEW |
 | Billing | `/billing/wallet`, `/billing/invoices`, `/billing/topup` | **Billing & tokens** (balance, invoices, token use, M-Pesa top-up) | owner | NEW (no pay-invoice-with-tokens) |
 | Staff logins | `/partner-setup/<pid>/water/staff` | **Staff logins** (list, invite + WhatsApp link) | owner | NEW (water staff API; roles editor stays on the web) |
-| Water setup wizard / onboarding | `/partner-setup/<pid>/water…` | — | owner | NOT yet (web only) |
+| Water setup wizard / onboarding | `/partner-setup/<pid>/water…` | **Shop setup** (progress ring, every step editable: profile, hours, pay methods, delivery, product prices, treatment, app consent, staff) | owner, water | NEW |
+| Roles | `/role` | **Roles** (list, add, rename, delete, people per role; fine permission ticks stay on the web) | owner | NEW |
 | Notification centre / toasts | `/water-board/<pid>/events` | Things-to-do bar + staff alert notifications | all | existed (no live toasts) |
 | Repeat customers, marketing, cards, CV, properties… | various | Marketing / Properties modules where compiled | — | unchanged |
 
@@ -65,12 +66,29 @@ no longer used; `AppShell.kt` replaces it).
 - Sign-in screen redrawn on the theme. Old hard-coded colours remain inside the arcade (Playgate) screens and
   coloured buttons of Orders / SMS Engine; they paint their own backgrounds, so they stay readable in light mode.
 
+## Messages, notifications, map, customer page (2026-12-05)
+
+- **Messages** (sms module, attendant build): chats like a phone SMS app from the phone's own inbox/sent box
+  (server copy as fallback, owners can switch to "All business phones"), call log with filters, "Sent by the system"
+  queue, new message, threads with day chips, M-Pesa amounts, sending state; banners ask for SMS access / default
+  SMS app. The old SMS Engine sits behind the tune icon. The owner build has no SMS module on purpose (no sensitive
+  permissions on personal phones): owners read the system queue on the web.
+- Notifications: new SMS = one per conversation (MessagingStyle), tap opens THAT chat, Reply + Mark as read.
+  Staff alerts open their screen (explicit MainActivity intent; the launcher intent lost the extra on a running app,
+  and a cold start dropped the request before the menu loaded - both fixed). `core/OpenRequests` carries sms thread /
+  order / WhatsApp chat requests.
+- Map: real OpenStreetMap (osmdroid, no key) on the board: customer pins with chance, stops, walked path, shop,
+  full-screen view (`ui/components/MapKit.kt`, `PinsMap`).
+- Customer page (tap a customer): call / in-app message / WhatsApp / directions, order trend bars, next visit,
+  learned profile (known %), learned house on the map.
+- WhatsApp inbox: send a photo or file (16 MB), images shown inline (tap = full screen), files as chips,
+  "bot answers again" (replay) and "pause until I resume".
+- Old screens moved from hard-coded dark colours to theme colours (Orders, SMS Engine, Printing, Stock, Properties,
+  create order...). DailyCheckGate (meter drums) and the TV shop screen keep their own colours.
+
 ## Still to do
 
-1. Customer insight on the customer page (trend, learned house, profile, next visit).
-2. Google map for Routes (needs a Maps key in the app) — the scale drawing is the stand-in.
-3. Trends date range for owners, un-mark a customer, learning re-run, auto-updates + Status stats cards.
-4. WhatsApp: send a photo/file, replay the last burst.
-5. Logo & photos, water setup wizard, roles editor.
-6. Walk through on a real phone / emulator (sign in, Today, order → delivered, meter check, cash sale): this
-   Mac has no emulator image, so only build + unit tests ran.
+1. Trends date range for owners, un-mark a customer, learning re-run, auto-updates + Status stats cards.
+2. An order notification opening that order (`OpenRequests.order` is set, no screen reads it yet).
+3. Walk through on a real phone / emulator (sign in, Today, Messages as default SMS app, notification taps,
+   order -> delivered, meter check, cash sale): this Mac has no emulator image, so only build + unit tests ran.

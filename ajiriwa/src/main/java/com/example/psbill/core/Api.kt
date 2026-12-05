@@ -46,6 +46,24 @@ class Api(private val ctx: ModuleContext) {
         }
     }
 
+    /** multipart POST: one file + text fields (WhatsApp files, photos, logos). */
+    suspend fun upload(path: String, bytes: ByteArray, fileName: String, mime: String, fields: Map<String, String> = emptyMap(),
+                       fileField: String = "file"): JSONObject = withContext(Dispatchers.IO) {
+        val mb = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart(fileField, fileName, bytes.toRequestBody(mime.toMediaType()))
+        fields.forEach { (k, v) -> mb.addFormDataPart(k, v) }
+        val req = Request.Builder().url(url(path)).headers(ctx.headers()).post(mb.build()).build()
+        http.newCall(req).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw ApiException(errorText(text, r.code), r.code)
+            parse(text)
+        }
+    }
+
+    /** Authorization headers for image loaders (Coil) of protected files. */
+    fun authHeaders(): okhttp3.Headers = ctx.headers()
+    fun absolute(path: String) = url(path)
+
     suspend fun get(path: String): JSONObject = parse(raw(path))
     suspend fun post(path: String, body: JSONObject = JSONObject()): JSONObject = parse(raw(path, "POST", body))
     suspend fun put(path: String, body: JSONObject): JSONObject = parse(raw(path, "PUT", body))

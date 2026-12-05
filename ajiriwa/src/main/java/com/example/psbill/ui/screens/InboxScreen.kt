@@ -3,6 +3,7 @@ package com.example.psbill.ui.screens
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,6 +45,8 @@ fun InboxScreen(ctx: ModuleContext) {
     var chat by rememberSaveable { mutableStateOf<String?>(null) }
     val base = "/api/v1/whatsapp/${ctx.partnerId}/inbox"
     val list = rememberResource(api, "$base?filter=$filter" + if (q.isNotBlank()) "&q=" + URLEncoder.encode(q, "UTF-8") else "")
+    val asked by OpenRequests.waChat.collectAsState()
+    LaunchedEffect(asked) { asked?.let { chat = it; OpenRequests.waChat.value = null } }
     if (chat != null) {
         BackHandler { chat = null; list.reload() }
         ThreadView(api, base, chat!!) { chat = null; list.reload() }
@@ -116,19 +119,49 @@ private fun ThreadView(api: Api, base: String, chatId: String, onBack: () -> Uni
                 }
                 if (cust.b("bot_paused")) TextButton(onClick = { act("resume") }, enabled = !busy) { Text("Resume bot") }
                 else TextButton(onClick = { act("pause", JSONObject().put("hours", 12)) }, enabled = !busy) { Text("Pause bot") }
+                var more by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, "More", tint = AjiriwaColors.TextSecondary) }
+                    DropdownMenu(more, { more = false }) {
+                        DropdownMenuItem(text = { Text("Bot answers their last messages again") }, leadingIcon = { Icon(Icons.Filled.Replay, null) },
+                            onClick = { more = false; act("replay") })
+                        DropdownMenuItem(text = { Text("Pause bot until I resume") }, leadingIcon = { Icon(Icons.Filled.PauseCircle, null) },
+                            onClick = { more = false; act("pause", JSONObject().put("hours", 0)) })
+                    }
+                }
             }
         }
         if (cust.b("opted_out")) Box(Modifier.padding(Space.md)) { Banner("This customer opted out", "Messages to them are not sent.", Tone.Warn) }
         Box(Modifier.weight(1f)) {
             if (res.data == null) { if (res.loading) SkeletonScreen(0, 6) else ErrorState(res.error ?: "", res.reload) }
             else LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(Space.md), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(msgs, key = { it.s("id") }) { m -> Bubble(m) }
+                items(msgs, key = { it.s("id") }) { m -> Bubble(m, api, base) }
             }
         }
-        Surface(color = AjiriwaColors.Surface) {
-            Row(Modifier.fillMaxWidth().padding(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text("Reply on WhatsApp") }, maxLines = 4,
-                    shape = RoundedCornerShape(Radius.xl))
+        val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            scope.launch {
+                busy = true
+                runCatching {
+                    val cr = context.contentResolver
+                    val mime = cr.getType(uri) ?: "application/octet-stream"
+                    val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)!!.use { it.readBytes() } }
+                    if (bytes.size > 16 * 1024 * 1024) throw IllegalArgumentException("The file is over 16 MB")
+                    val nameCol = cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    api.upload("$base/$chatId/reply", bytes, nameCol ?: "file", mime, mapOf("text" to text.trim()))
+                }.onSuccess { text = ""; res.reload() }.onFailure { Toast.makeText(context, it.message ?: "Not sent", Toast.LENGTH_LONG).show() }
+                busy = false
+            }
+        }
+        Surface(color = AjiriwaColors.Surface, shadowElevation = 6.dp) {
+            Row(Modifier.fillMaxWidth().padding(Space.sm).imePadding(), verticalAlignment = Alignment.Bottom) {
+                IconButton(onClick = { pick.launch("*/*") }, enabled = !busy && !cust.b("opted_out")) {
+                    Icon(Icons.Filled.AttachFile, "Send a photo or file", tint = AjiriwaColors.TextSecondary)
+                }
+                TextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text("Reply on WhatsApp") }, maxLines = 5,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = TextFieldDefaults.colors(focusedContainerColor = AjiriwaColors.SurfaceHigh, unfocusedContainerColor = AjiriwaColors.SurfaceHigh,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                 Spacer(Modifier.width(Space.sm))
                 FilledIconButton(onClick = {
                     val t = text.trim(); if (t.isEmpty()) return@FilledIconButton
@@ -138,14 +171,18 @@ private fun ThreadView(api: Api, base: String, chatId: String, onBack: () -> Uni
                             .onSuccess { text = ""; res.reload() }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                         busy = false
                     }
-                }, enabled = !busy && text.isNotBlank(), modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+                }, enabled = !busy && text.isNotBlank(), modifier = Modifier.size(52.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF25D366), contentColor = Color.White)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                    else Icon(Icons.AutoMirrored.Filled.Send, "Send")
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Bubble(m: JSONObject) {
+private fun Bubble(m: JSONObject, api: Api, base: String) {
     val out = m.s("direction") == "outbound"
     val color = when {
         !out -> AjiriwaColors.Surface
@@ -156,7 +193,7 @@ private fun Bubble(m: JSONObject) {
         Surface(color = color, shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (out) 16.dp else 4.dp, bottomEnd = if (out) 4.dp else 16.dp),
             modifier = Modifier.widthIn(max = 300.dp)) {
             Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm)) {
-                m.obj("file")?.let { f -> Text("📎 " + f.s("label").ifBlank { f.s("file_name") }, style = MaterialTheme.typography.labelMedium, color = AjiriwaColors.Primary) }
+                m.obj("file")?.let { f -> WaFile(f, m.s("id"), api, base) }
                 if (m.s("text").isNotBlank()) Text(m.s("text"), style = MaterialTheme.typography.bodyMedium, color = AjiriwaColors.TextPrimary)
                 Text(listOfNotNull(Fmt.dateTime(m.s("at")), when (m.s("by")) { "bot" -> "bot"; "team" -> m.s("sent_by").ifBlank { "team" }; "auto" -> "auto"; else -> null },
                     m.s("status").takeIf { out && it.isNotBlank() }?.lowercase()).joinToString(" · "),
@@ -165,3 +202,36 @@ private fun Bubble(m: JSONObject) {
         }
     }
 }
+
+/** A photo is shown in the bubble (loaded with the login), other files as a named chip; tap a photo for full screen. */
+@Composable
+private fun WaFile(f: JSONObject, messageId: String, api: Api, base: String) {
+    val context = LocalContext.current
+    val url = api.absolute("$base/messages/$messageId/file")
+    var full by remember { mutableStateOf(false) }
+    if (f.s("kind") == "image" || f.s("mimetype").startsWith("image/")) {
+        val req = remember(url) {
+            coil.request.ImageRequest.Builder(context).data(url).headers(api.authHeaders()).crossfade(true).build()
+        }
+        coil.compose.AsyncImage(req, f.s("label").ifBlank { "Photo" },
+            Modifier.widthIn(max = 260.dp).heightIn(max = 300.dp).clip(RoundedCornerShape(12.dp))
+                .clickableNoRipple { full = true },
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        if (full) androidx.compose.ui.window.Dialog({ full = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black).clickableNoRipple { full = false }, contentAlignment = Alignment.Center) {
+                coil.compose.AsyncImage(req, null, Modifier.fillMaxWidth(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+    } else Row(Modifier.clip(RoundedCornerShape(10.dp)).background(AjiriwaColors.SurfaceHigh).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(when (f.s("kind")) { "audio" -> Icons.Filled.Mic; "video" -> Icons.Filled.Movie; else -> Icons.Filled.Description }, null,
+            tint = AjiriwaColors.Primary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(f.s("file_name").ifBlank { f.s("label").ifBlank { "File" } }, style = MaterialTheme.typography.labelMedium, color = AjiriwaColors.TextPrimary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private fun Modifier.clickableNoRipple(onClick: () -> Unit) = this.then(
+    Modifier.clickable(interactionSource = null, indication = null, onClick = onClick))
