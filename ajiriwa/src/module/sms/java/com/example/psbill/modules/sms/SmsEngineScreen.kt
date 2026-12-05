@@ -697,13 +697,13 @@ fun SmsEngineScreen(
                     Text("Dispatched directly via Ajiriwa SMS Engine.", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
 
                     if (availableSims.size > 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-                        Text("Select SIM Card", color = Color.Gray, fontSize = 12.sp)
+                        Text("Select SIM Card", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(availableSims) { sim ->
                                 val subId = sim.subscriptionId
                                 val sel = preferredSubId == subId
                                 Surface(
-                                    color = if (sel) AjiriwaColors.Primary else Color(0xFF1E2638),
+                                    color = if (sel) AjiriwaColors.Primary else AjiriwaColors.SurfaceHigh,
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.clickable {
                                         preferredSubId = subId
@@ -712,7 +712,7 @@ fun SmsEngineScreen(
                                 ) {
                                     Text(
                                         "${sim.displayName} (${sim.carrierName})",
-                                        color = if (sel) Color.Black else Color.White,
+                                        color = if (sel) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary,
                                         fontSize = 11.sp,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
@@ -724,7 +724,7 @@ fun SmsEngineScreen(
                     OutlinedTextField(
                         value = composePhone,
                         onValueChange = { composePhone = it },
-                        label = { Text("Recipient Phone (+254...)", color = Color.Gray) },
+                        label = { Text("Recipient Phone (+254...)", color = AjiriwaColors.TextSecondary) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = AjiriwaColors.Primary,
@@ -735,7 +735,7 @@ fun SmsEngineScreen(
                     OutlinedTextField(
                         value = composeMessage,
                         onValueChange = { composeMessage = it },
-                        label = { Text("Message", color = Color.Gray) },
+                        label = { Text("Message", color = AjiriwaColors.TextSecondary) },
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -747,7 +747,7 @@ fun SmsEngineScreen(
                     OutlinedTextField(
                         value = scheduleTime,
                         onValueChange = { scheduleTime = it },
-                        label = { Text("Schedule Time (Optional)", color = Color.Gray) },
+                        label = { Text("Schedule Time (Optional)", color = AjiriwaColors.TextSecondary) },
                         placeholder = { Text("YYYY-MM-DD HH:mm") },
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -764,8 +764,8 @@ fun SmsEngineScreen(
                     enabled = !composeSending && composePhone.isNotBlank() && composeMessage.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
                 ) {
-                    if (composeSending) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black)
-                    else Text(if (scheduleTime.isBlank()) "Send SMS" else "Schedule SMS", color = Color.Black, fontWeight = FontWeight.Bold)
+                    if (composeSending) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AjiriwaColors.OnPrimary)
+                    else Text(if (scheduleTime.isBlank()) "Send SMS" else "Schedule SMS", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -779,7 +779,7 @@ fun SmsEngineScreen(
     Column(modifier.fillMaxSize()) {
         if (!isDefaultSmsApp) {
             Surface(
-                color = Color(0xFF1565C0),
+                color = AjiriwaColors.PrimaryAccent,
                 modifier = Modifier.fillMaxWidth().clickable { requestDefaultSms() }
             ) {
                 Row(
@@ -789,14 +789,14 @@ fun SmsEngineScreen(
                 ) {
                     Text(
                         "🛡️ Not set as default SMS app. Tap to allow Ajiriwa to handle incoming SMS reliably.",
-                        color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                        color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
                     )
                     Button(
                         onClick = { requestDefaultSms() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                     ) {
-                        Text("Set Default", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("Set Default", color = AjiriwaColors.OnPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -820,7 +820,7 @@ fun SmsEngineScreen(
                 ) {
                     Text(
                         if (serviceConnected && isServiceAlive) "● SMS Engine Online" else "○ SMS Engine Offline / Connecting...",
-                        color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                        color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold
                     )
                     TextButton(onClick = {
                         val intent = Intent(context, com.example.psbill.SmsDispatcherService::class.java)
@@ -831,11 +831,11 @@ fun SmsEngineScreen(
                             context.startService(intent)
                         }
                     }) {
-                        Text("Restart Engine", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("Restart Engine", color = AjiriwaColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 if (serviceError.isNotBlank() && (!serviceConnected || !isServiceAlive)) {
-                    Text("Last Error: $serviceError", color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
+                    Text("Last Error: $serviceError", color = AjiriwaColors.TextPrimary.copy(alpha = 0.8f), fontSize = 10.sp)
                 }
             }
         }
@@ -852,17 +852,17 @@ fun SmsEngineScreen(
                 ) {
                     Text(
                         "⚠️ Permissions required to read & sync SMS/Contacts. Tap to grant.",
-                        color = Color.White,
+                        color = AjiriwaColors.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
                     Button(
                         onClick = { onRequestPermissions() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text("Grant Permissions", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Grant Permissions", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -885,8 +885,8 @@ fun SmsEngineScreen(
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        if (isSyncingPhoneSms) CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.White)
-                        else Text("📲 Sync Phone", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        if (isSyncingPhoneSms) CircularProgressIndicator(modifier = Modifier.size(14.dp), color = AjiriwaColors.TextPrimary)
+                        else Text("📲 Sync Phone", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 if (subTab == "CONTACTS") {
@@ -897,8 +897,8 @@ fun SmsEngineScreen(
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        if (isSyncingContacts) CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.White)
-                        else Text("☁️ Sync Contacts", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        if (isSyncingContacts) CircularProgressIndicator(modifier = Modifier.size(14.dp), color = AjiriwaColors.TextPrimary)
+                        else Text("☁️ Sync Contacts", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 if (isAdmin) {
@@ -907,7 +907,7 @@ fun SmsEngineScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) { Text("+ Compose", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text("+ Compose", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 }
                 IconButton(onClick = {
                     when (subTab) {
@@ -930,7 +930,7 @@ fun SmsEngineScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                item { Text("Default SIM:", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                item { Text("Default SIM:", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 items(availableSims) { sim ->
                     val subId = sim.subscriptionId
                     val sel = preferredSubId == subId
@@ -944,7 +944,7 @@ fun SmsEngineScreen(
                     ) {
                         Text(
                             sim.displayName.toString(),
-                            color = if (sel) Color.Black else AjiriwaColors.TextSecondary,
+                            color = if (sel) AjiriwaColors.OnPrimary else AjiriwaColors.TextSecondary,
                             fontSize = 10.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
@@ -966,7 +966,7 @@ fun SmsEngineScreen(
                     modifier = Modifier.clickable { subTab = key }
                 ) {
                     Text(
-                        label, color = if (sel) Color.Black else AjiriwaColors.TextSecondary,
+                        label, color = if (sel) AjiriwaColors.OnPrimary else AjiriwaColors.TextSecondary,
                         fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
@@ -981,7 +981,7 @@ fun SmsEngineScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Date:", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("Date:", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             listOf("ALL" to "All Time", "TODAY" to "Today", "7DAYS" to "7 Days", "30DAYS" to "30 Days").forEach { (key, label) ->
                 val sel = dateFilter == key
                 Surface(
@@ -1042,12 +1042,12 @@ fun SmsEngineScreen(
                                                         }
                                                     }
                                                     if (isMpesa) {
-                                                        Surface(color = Color(0xFF00C853), shape = RoundedCornerShape(99.dp)) {
-                                                            Text("M-PESA", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                                        Surface(color = AjiriwaColors.Success, shape = RoundedCornerShape(99.dp)) {
+                                                            Text("M-PESA", color = AjiriwaColors.OnPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                                         }
                                                     }
-                                                    Text(ts, color = Color.Gray, fontSize = 10.sp)
+                                                    Text(ts, color = AjiriwaColors.TextSecondary, fontSize = 10.sp)
                                                 }
                                             }
                                             Text(body, color = AjiriwaColors.TextSecondary, fontSize = 12.sp, maxLines = 1)
@@ -1088,7 +1088,7 @@ fun SmsEngineScreen(
                             shape = RoundedCornerShape(999.dp),
                             modifier = Modifier.clickable { outboxFilter = val_; loadOutbox(status = val_) }
                         ) {
-                            Text(label, color = if (sel) Color.Black else AjiriwaColors.TextSecondary,
+                            Text(label, color = if (sel) AjiriwaColors.OnPrimary else AjiriwaColors.TextSecondary,
                                 fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
                         }
@@ -1099,7 +1099,7 @@ fun SmsEngineScreen(
                 val expiredCount = outboxMessages.count { it.optString("status").uppercase() in listOf("EXPIRED", "FAILED") }
                 if (expiredCount > 0 && outboxFilter.isBlank()) {
                     Surface(
-                        color = Color(0xFFE65100),
+                        color = AjiriwaColors.Warning,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1109,19 +1109,19 @@ fun SmsEngineScreen(
                         ) {
                             Text(
                                 "⚠️ $expiredCount message${if (expiredCount > 1) "s" else ""} expired/failed",
-                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                color = AjiriwaColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
                             )
                             Button(
                                 onClick = { retryAllExpired() },
                                 enabled = !retryAllLoading,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                                colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                             ) {
                                 if (retryAllLoading) {
-                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color(0xFFE65100))
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = AjiriwaColors.Warning)
                                 } else {
-                                    Text("↻ Retry All", color = Color(0xFFE65100), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("↻ Retry All", color = AjiriwaColors.Warning, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1148,10 +1148,10 @@ fun SmsEngineScreen(
                                 val ts = msg.optString("created_at", "").take(16).replace("T", " ")
                                 val sched = msg.optString("scheduled_at", "")
                                 val statusColor = when (status.uppercase()) {
-                                    "SENT" -> Color(0xFF00C853)
-                                    "FAILED" -> Color(0xFFB71C1C)
-                                    "EXPIRED" -> Color(0xFFE65100)
-                                    "PROCESSING" -> Color(0xFF1565C0)
+                                    "SENT" -> AjiriwaColors.Success
+                                    "FAILED" -> AjiriwaColors.Danger
+                                    "EXPIRED" -> AjiriwaColors.Warning
+                                    "PROCESSING" -> AjiriwaColors.PrimaryAccent
                                     else -> Color(0xFFFF8F00) // PENDING
                                 }
                                 SectionCard {
@@ -1166,7 +1166,7 @@ fun SmsEngineScreen(
                                         Text(text, color = AjiriwaColors.TextSecondary, fontSize = 12.sp, maxLines = 2)
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Column {
-                                                Text("Sent by: $triggeredBy • $ts", color = Color.Gray, fontSize = 10.sp)
+                                                Text("Sent by: $triggeredBy • $ts", color = AjiriwaColors.TextSecondary, fontSize = 10.sp)
                                                 if (sched.isNotBlank()) {
                                                     Text("Scheduled: $sched", color = AjiriwaColors.Primary, fontSize = 10.sp)
                                                 }
@@ -1217,7 +1217,7 @@ fun SmsEngineScreen(
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                                 }
                                             }
-                                            Text(dateStr, color = Color.Gray, fontSize = 10.sp)
+                                            Text(dateStr, color = AjiriwaColors.TextSecondary, fontSize = 10.sp)
                                         }
                                     }
                                     Text(body, color = AjiriwaColors.TextSecondary, fontSize = 12.sp, maxLines = 1)
@@ -1263,9 +1263,9 @@ fun SmsEngineScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                         ) {
                             if (isSyncingCallLogs) {
-                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp, color = Color.Black)
+                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp, color = AjiriwaColors.OnPrimary)
                             } else {
-                                Text("☁️ Sync to Server", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("☁️ Sync to Server", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1303,10 +1303,10 @@ fun SmsEngineScreen(
                                     val durStr = if (dur > 60) "${dur / 60}m ${dur % 60}s" else if (dur > 0) "${dur}s" else ""
 
                                     val (badgeColor, typeBadge) = when (callType) {
-                                        "INCOMING" -> Color(0xFF00C853) to "📥 Incoming"
-                                        "OUTGOING" -> Color(0xFF29B6F6) to "📤 Outgoing"
-                                        "MISSED" -> Color(0xFFEF5350) to "❌ Missed"
-                                        "REJECTED" -> Color(0xFFFF9800) to "🚫 Rejected"
+                                        "INCOMING" -> AjiriwaColors.Success to "📥 Incoming"
+                                        "OUTGOING" -> AjiriwaColors.Primary to "📤 Outgoing"
+                                        "MISSED" -> AjiriwaColors.Danger to "❌ Missed"
+                                        "REJECTED" -> AjiriwaColors.Warning to "🚫 Rejected"
                                         else -> AjiriwaColors.Primary to callType
                                     }
 
@@ -1321,7 +1321,7 @@ fun SmsEngineScreen(
                                                 }
                                                 Text("$num ${if (durStr.isNotBlank()) "• $durStr" else ""}", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                                             }
-                                            Text(dateStr, color = Color.Gray, fontSize = 10.sp)
+                                            Text(dateStr, color = AjiriwaColors.TextSecondary, fontSize = 10.sp)
                                         }
                                     }
                                 }
@@ -1356,7 +1356,7 @@ fun PaginationBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onPrev, enabled = page > 1) {
-            Text("◀", color = if (page > 1) AjiriwaColors.Primary else Color.Gray, fontSize = 14.sp)
+            Text("◀", color = if (page > 1) AjiriwaColors.Primary else AjiriwaColors.TextSecondary, fontSize = 14.sp)
         }
         Text(
             "Page $page of $totalPages",
@@ -1366,7 +1366,7 @@ fun PaginationBar(
             modifier = Modifier.padding(horizontal = 12.dp)
         )
         IconButton(onClick = onNext, enabled = page < totalPages) {
-            Text("▶", color = if (page < totalPages) AjiriwaColors.Primary else Color.Gray, fontSize = 14.sp)
+            Text("▶", color = if (page < totalPages) AjiriwaColors.Primary else AjiriwaColors.TextSecondary, fontSize = 14.sp)
         }
     }
 }

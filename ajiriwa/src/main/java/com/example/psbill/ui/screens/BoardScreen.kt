@@ -23,6 +23,10 @@ import com.example.psbill.core.*
 import com.example.psbill.ui.components.*
 import com.example.psbill.ui.theme.AjiriwaColors
 import com.example.psbill.ui.theme.Space
+import com.example.psbill.ui.theme.Radius
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -217,7 +221,8 @@ private fun RoutesTab(board: Resource) {
             }
         }
         val path = r?.optJSONArray("path")
-        if (path != null && path.length() > 1) item { AppCard { SectionHeader("The day's route"); RoutePlot(path, map) } }
+        if ((path != null && path.length() > 1) || map.arr("pins").isNotEmpty())
+            item { AppCard { SectionHeader("The day on the map"); RoutePlot(path, map) } }
         val tips = map.strings("tips")
         if (tips.isNotEmpty()) item { Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) { tips.forEach { Banner(it, tone = Tone.Info) } } }
         val trips = map.arr("trips")
@@ -249,30 +254,40 @@ private fun RoutesTab(board: Resource) {
     }
 }
 
-/** The walked path drawn to scale (no map tiles): shop = square, stops = dots, customers due = rings. */
+/** The day on a real map (OpenStreetMap): the walked path, the shop, today's stops and the customers due. */
 @Composable
-private fun RoutePlot(path: org.json.JSONArray, map: JSONObject?) {
-    val pts = (0 until path.length()).mapNotNull { path.optJSONArray(it)?.let { a -> a.optDouble(0) to a.optDouble(1) } }
-    val pins = map.arr("pins").mapNotNull { p -> p.d("lat")?.let { la -> p.d("lng")?.let { ln -> la to ln } } }
-    val all = pts + pins
-    val minLat = all.minOf { it.first }; val maxLat = all.maxOf { it.first }
-    val minLng = all.minOf { it.second }; val maxLng = all.maxOf { it.second }
-    val line = AjiriwaColors.Series[0]; val pinC = AjiriwaColors.Series[3]; val shopC = AjiriwaColors.Success
-    val shop = map.obj("shop")
-    Canvas(Modifier.fillMaxWidth().aspectRatio(1.2f)) {
-        val pad = 16.dp.toPx()
-        val span = maxOf(maxLat - minLat, (maxLng - minLng), 1e-5)
-        val sc = minOf(size.width - 2 * pad, size.height - 2 * pad) / span.toFloat()
-        fun o(lat: Double, lng: Double) = Offset(pad + ((lng - minLng) * sc).toFloat(), size.height - pad - ((lat - minLat) * sc).toFloat())
-        val p = Path()
-        pts.forEachIndexed { i, (la, ln) -> val q = o(la, ln); if (i == 0) p.moveTo(q.x, q.y) else p.lineTo(q.x, q.y) }
-        drawPath(p, line, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
-        pins.forEach { (la, ln) -> drawCircle(pinC, 5.dp.toPx(), o(la, ln), style = Stroke(2.dp.toPx())) }
-        shop?.let { s -> s.d("lat")?.let { la -> s.d("lng")?.let { ln -> val q = o(la, ln); drawRect(shopC, Offset(q.x - 6.dp.toPx(), q.y - 6.dp.toPx()), androidx.compose.ui.geometry.Size(12.dp.toPx(), 12.dp.toPx())) } } }
-        pts.lastOrNull()?.let { drawCircle(line, 6.dp.toPx(), o(it.first, it.second)) }
+private fun RoutePlot(path: org.json.JSONArray?, map: JSONObject?) {
+    val pts = if (path == null) emptyList() else (0 until path.length()).mapNotNull { path.optJSONArray(it)?.let { a -> a.optDouble(0) to a.optDouble(1) } }
+    val dueC = AjiriwaColors.Warning; val stopC = AjiriwaColors.Series[2]; val shopC = AjiriwaColors.Success
+    val pins = buildList {
+        map.arr("pins").forEach { p ->
+            val la = p.d("lat"); val ln = p.d("lng")
+            if (la != null && ln != null) add(MapPin(la, ln, p.s("name").ifBlank { "Customer" }, if (p.b("confirmed")) AjiriwaColors.Primary else dueC,
+                if (p.b("confirmed")) "Bought today" else p.d("chance")?.let { c -> "${Fmt.pct(c)} chance today" }))
+        }
+        map.arr("stops").forEach { st ->
+            val la = st.d("lat") ?: st.obj("at").d("lat"); val ln = st.d("lng") ?: st.obj("at").d("lng")
+            if (la != null && ln != null && !st.obj("at").b("shop")) add(MapPin(la, ln, st.obj("at").s("name").ifBlank { "Stop" }, stopC,
+                "${Fmt.clock(st.s("arrived"))} · ${Fmt.num(st.d("minutes"))} min"))
+        }
+        map.obj("shop")?.let { sh -> sh.d("lat")?.let { la -> sh.d("lng")?.let { ln -> add(MapPin(la, ln, "Shop", shopC, big = true)) } } }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
-        LegendDot(line, "Walked"); LegendDot(pinC, "Customers due"); LegendDot(shopC, "Shop")
+    var full by remember { mutableStateOf(false) }
+    PinsMap(pins, Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(Radius.md)), pts, AjiriwaColors.Series[0])
+    Row(Modifier.fillMaxWidth().padding(top = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            LegendDot(AjiriwaColors.Series[0], "Walked"); LegendDot(dueC, "Due"); LegendDot(AjiriwaColors.Primary, "Bought"); LegendDot(stopC, "Stops"); LegendDot(shopC, "Shop")
+        }
+        TextButton(onClick = { full = true }) { Text("Full map") }
+    }
+    if (full) androidx.compose.ui.window.Dialog(onDismissRequest = { full = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(AjiriwaColors.Canvas)) {
+            PinsMap(pins, Modifier.fillMaxSize(), pts, AjiriwaColors.Series[0])
+            FilledIconButton(onClick = { full = false }, modifier = Modifier.align(Alignment.TopEnd).padding(Space.lg)) {
+                Icon(Icons.Filled.Close, "Close map")
+            }
+        }
     }
 }
 

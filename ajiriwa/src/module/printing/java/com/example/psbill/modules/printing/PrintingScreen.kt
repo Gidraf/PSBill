@@ -147,7 +147,7 @@ fun PrintingScreen(
                         }
                     },
                     enabled = !isDiscovering,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2638)),
+                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.SurfaceHigh),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (isDiscovering) "Searching..." else "🔍 Auto-Discover Printers", color = AjiriwaColors.Primary)
@@ -155,15 +155,15 @@ fun PrintingScreen(
 
                 if (!isDiscovering && discoveredPrinters.isEmpty()) {
                     Surface(
-                        color = Color(0xFFFFB74D).copy(alpha = 0.1f),
+                        color = AjiriwaColors.Warning.copy(alpha = 0.1f),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFFFB74D).copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                        modifier = Modifier.fillMaxWidth().border(1.dp, AjiriwaColors.Warning.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Text("Printer not found?", color = Color(0xFFFFB74D), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text("For L3250 series:", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                            Text("1. Hold the [Wi-Fi] button until the indicators flash.", color = Color.Gray, fontSize = 11.sp)
-                            Text("2. Ensure your phone is on the same 2.4GHz Wi-Fi network.", color = Color.Gray, fontSize = 11.sp)
+                            Text("Printer not found?", color = AjiriwaColors.Warning, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("For L3250 series:", color = AjiriwaColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                            Text("1. Hold the [Wi-Fi] button until the indicators flash.", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
+                            Text("2. Ensure your phone is on the same 2.4GHz Wi-Fi network.", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                         }
                     }
                 }
@@ -172,7 +172,7 @@ fun PrintingScreen(
                     Text("Discovered Printers:", color = AjiriwaColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     discoveredPrinters.forEach { (name, host) ->
                         Surface(
-                            color = Color(0xFF0B0F19),
+                            color = AjiriwaColors.Canvas,
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth().clickable {
                                 ipField = host
@@ -182,19 +182,19 @@ fun PrintingScreen(
                             }
                         ) {
                             Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(name, color = Color.White, fontSize = 13.sp)
+                                Text(name, color = AjiriwaColors.TextPrimary, fontSize = 13.sp)
                                 Text(host, color = AjiriwaColors.Primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+                HorizontalDivider(color = AjiriwaColors.TextPrimary.copy(alpha = 0.1f))
 
                 OutlinedTextField(
                     value = ipField,
                     onValueChange = { ipField = it },
-                    label = { Text("Printer IP (e.g. 192.168.1.100)", color = Color.Gray) },
+                    label = { Text("Printer IP (e.g. 192.168.1.100)", color = AjiriwaColors.TextSecondary) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = AjiriwaColors.Primary,
@@ -210,7 +210,7 @@ fun PrintingScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                         modifier = Modifier.weight(0.8f)
-                    ) { Text("Save", color = Color.Black, fontWeight = FontWeight.Bold) }
+                    ) { Text("Save", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold) }
 
                     Button(
                         onClick = {
@@ -228,11 +228,11 @@ fun PrintingScreen(
                             }
                         },
                         enabled = ipField.isNotBlank() && !isConnecting,
-                        colors = ButtonDefaults.buttonColors(containerColor = if (isConnected) Color(0xFF00C853) else Color(0xFF0D47A1)),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (isConnected) AjiriwaColors.Success else AjiriwaColors.PrimaryAccent),
                         modifier = Modifier.weight(1.2f)
                     ) {
-                        if (isConnecting) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White)
-                        else Text("Test Print", color = Color.White, fontWeight = FontWeight.Bold)
+                        if (isConnecting) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AjiriwaColors.TextPrimary)
+                        else Text("Test Print", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -243,13 +243,13 @@ fun PrintingScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF455A64)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("🖨️ Print via Android System (For L3250)", color = Color.White)
+                    Text("🖨️ Print via Android System (For L3250)", color = AjiriwaColors.TextPrimary)
                 }
 
                 if (connectionStatus.isNotBlank()) {
                     Text(
                         connectionStatus,
-                        color = if (isConnected) Color(0xFF00C853) else Color(0xFFB71C1C),
+                        color = if (isConnected) AjiriwaColors.Success else AjiriwaColors.Danger,
                         fontSize = 12.sp, fontWeight = FontWeight.Bold
                     )
                 }

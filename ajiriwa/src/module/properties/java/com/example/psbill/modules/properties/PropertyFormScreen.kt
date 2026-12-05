@@ -249,10 +249,10 @@ fun PropertyFormScreen(
                                 row.forEach { (uri, room) ->
                                     Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(8.dp))) {
                                         AsyncImage(model = uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                        Text(room, color = androidx.compose.ui.graphics.Color.White, fontSize = 10.sp,
+                                        Text(room, color = AjiriwaColors.TextPrimary, fontSize = 10.sp,
                                             modifier = Modifier.align(Alignment.BottomStart).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .5f)).padding(3.dp))
                                         IconButton(onClick = { pending.remove(uri to room) }, modifier = Modifier.align(Alignment.TopEnd).size(28.dp)) {
-                                            Icon(Icons.Filled.Close, null, tint = androidx.compose.ui.graphics.Color.White)
+                                            Icon(Icons.Filled.Close, null, tint = AjiriwaColors.TextPrimary)
                                         }
                                     }
                                 }

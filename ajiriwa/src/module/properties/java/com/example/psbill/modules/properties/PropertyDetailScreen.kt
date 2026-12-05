@@ -164,8 +164,8 @@ private fun Overview(l: JSONObject, approved: Boolean, onShare: () -> Unit, onPr
                     AsyncImage(model = photos[i].optString("url"), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 }
                 Row(Modifier.align(Alignment.BottomStart).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    photos.getOrNull(pager.currentPage)?.str("room")?.let { PillChip(it.replaceFirstChar(Char::uppercase), Color.White, showDot = false) }
-                    PillChip("${pager.currentPage + 1}/${photos.size}", Color.White, showDot = false)
+                    photos.getOrNull(pager.currentPage)?.str("room")?.let { PillChip(it.replaceFirstChar(Char::uppercase), AjiriwaColors.TextPrimary, showDot = false) }
+                    PillChip("${pager.currentPage + 1}/${photos.size}", AjiriwaColors.TextPrimary, showDot = false)
                 }
             }
         }
@@ -320,7 +320,7 @@ private fun Directions(api: PropertiesApi, l: JSONObject, context: JSONObject?) 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(26.dp).clip(CircleShape).background(AjiriwaColors.PrimaryAccent), contentAlignment = Alignment.Center) {
-                        Text("${i + 1}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("${i + 1}", color = AjiriwaColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {

@@ -50,10 +50,10 @@ private val STATUS_TABS = listOf("ALL", "PENDING", "PROCESSING", "SENT", "FAILED
 
 private fun statusColor(status: String): Color = when (status.uppercase()) {
     "PENDING"    -> Color(0xFFF59E0B)
-    "PROCESSING" -> Color(0xFF3B82F6)
-    "SENT"       -> Color(0xFF22C55E)
+    "PROCESSING" -> AjiriwaColors.PrimaryAccent
+    "SENT"       -> AjiriwaColors.Success
     "FAILED"     -> Color(0xFFEF4444)
-    "EXPIRED"    -> Color(0xFFF97316)
+    "EXPIRED"    -> AjiriwaColors.Warning
     else         -> Color(0xFF9AA0B4)
 }
 
@@ -222,7 +222,7 @@ fun SmsOutboxScreen(modifier: Modifier = Modifier) {
         val isServiceAlive  = (System.currentTimeMillis() - serviceLastSeen) < 60_000
 
         Surface(
-            color = if (isConnected && isServiceAlive) Color(0xFF1B5E20) else Color(0xFF7F0000),
+            color = if (isConnected && isServiceAlive) AjiriwaColors.Success else AjiriwaColors.ErrorContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -235,16 +235,16 @@ fun SmsOutboxScreen(modifier: Modifier = Modifier) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (isConnected && isServiceAlive) "Connected" else "Disconnected",
-                        color = Color.White,
+                        color = AjiriwaColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
                     if (serviceError.isNotBlank() && (!isConnected || !isServiceAlive)) {
-                        Text(serviceError, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
+                        Text(serviceError, color = AjiriwaColors.TextPrimary.copy(alpha = 0.75f), fontSize = 11.sp)
                     }
                 }
                 IconButton(onClick = { loadMessages() }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = Color.White)
+                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = AjiriwaColors.TextPrimary)
                 }
             }
         }
@@ -267,7 +267,7 @@ fun SmsOutboxScreen(modifier: Modifier = Modifier) {
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text("Retry All Failed (${expiredItems.size})", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Retry All Failed (${expiredItems.size})", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 IconButton(onClick = { loadMessages() }) {
@@ -295,26 +295,26 @@ fun SmsOutboxScreen(modifier: Modifier = Modifier) {
                 ) {
                     Text(
                         "${expiredItems.size} expired SMS",
-                        color = Color.White,
+                        color = AjiriwaColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
                     Button(
                         onClick = { retryAllExpired() },
                         enabled = !isRetryingAll,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF97316)),
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Warning),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         if (isRetryingAll) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(14.dp),
-                                color = Color.White,
+                                color = AjiriwaColors.TextPrimary,
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Text(
                                 "Retry All Expired",
-                                color = Color.White,
+                                color = AjiriwaColors.TextPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -340,7 +340,7 @@ fun SmsOutboxScreen(modifier: Modifier = Modifier) {
                 ) {
                     Text(
                         tab,
-                        color = if (sel) Color.Black else AjiriwaColors.TextSecondary,
+                        color = if (sel) AjiriwaColors.OnPrimary else AjiriwaColors.TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -352,7 +352,7 @@ fun SmsOutboxScreen(modifier: Modifier = Modifier) {
         // --- Error banner ---
         if (loadError != null) {
             Surface(
-                color = Color(0xFF7F0000),
+                color = AjiriwaColors.ErrorContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -360,7 +360,7 @@ fun SmsOutboxScreen(modifier: Modifier = Modifier) {
             ) {
                 Text(
                     "Error: $loadError",
-                    color = Color.White,
+                    color = AjiriwaColors.TextPrimary,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(12.dp)
                 )

@@ -167,7 +167,7 @@ object StockFeature : FeatureModule() {
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(fill).background(if (value < 0) AjiriwaColors.Danger else color))
-                pct?.let { Text("${it.toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center)) }
+                pct?.let { Text("${it.toInt()}%", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center)) }
             }
             Text("${fmt(value)} $unit", color = if (value < 0) AjiriwaColors.Danger else AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(label, color = AjiriwaColors.TextMuted, fontSize = 11.sp, maxLines = 1)
@@ -199,38 +199,38 @@ object StockFeature : FeatureModule() {
                 .padding(10.dp),
         ) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color(0xFFF8FAFC)).padding(vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(AjiriwaColors.TextPrimary).padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(if (unit == "m3") "m³" else unit.uppercase(), color = Color(0xFF334155), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Text(if (unit == "m3") "m³" else unit.uppercase(), color = AjiriwaColors.Border, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 Row(
-                    Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFCBD5E1))
+                    Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).background(AjiriwaColors.TextSecondary)
                         .horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     digits.forEachIndexed { i, d ->
                         val isRed = i >= black
-                        if (i == black && red > 0) Text(".", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                        if (i == black && red > 0) Text(".", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AjiriwaColors.SurfaceAlt)
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 1.dp)) {
-                            Text("▲", color = Color(0xFF475569), fontSize = 14.sp, modifier = Modifier.clickable { bump(i, 1) }.padding(4.dp))
+                            Text("▲", color = AjiriwaColors.Border, fontSize = 14.sp, modifier = Modifier.clickable { bump(i, 1) }.padding(4.dp))
                             Box(
                                 Modifier.width(30.dp).height(42.dp).clip(RoundedCornerShape(4.dp))
                                     .background(
                                         Brush.verticalGradient(
-                                            if (isRed) listOf(Color(0xFF7F1D1D), Color(0xFFDC2626), Color(0xFF7F1D1D))
-                                            else listOf(Color.Black, Color(0xFF262626), Color.Black)
+                                            if (isRed) listOf(AjiriwaColors.ErrorContainer, AjiriwaColors.Danger, AjiriwaColors.ErrorContainer)
+                                            else listOf(AjiriwaColors.OnPrimary, Color(0xFF262626), AjiriwaColors.OnPrimary)
                                         )
                                     )
                                     .clickable { bump(i, 1) },
                                 contentAlignment = Alignment.Center,
-                            ) { Text("$d", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace) }
-                            Text("▼", color = Color(0xFF475569), fontSize = 14.sp, modifier = Modifier.clickable { bump(i, -1) }.padding(4.dp))
+                            ) { Text("$d", color = AjiriwaColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace) }
+                            Text("▼", color = AjiriwaColors.Border, fontSize = 14.sp, modifier = Modifier.clickable { bump(i, -1) }.padding(4.dp))
                             Text(if (isRed && unit == "m3") listOf("100L", "10L", "1L", "0.1L").getOrElse(i - black) { "" } else "",
                                 fontSize = 8.sp, color = AjiriwaColors.Danger)
                         }
                     }
                 }
-                Text("Tap ▲ ▼ to match the meter", color = Color(0xFF64748B), fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                Text("Tap ▲ ▼ to match the meter", color = AjiriwaColors.TextMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
@@ -333,10 +333,10 @@ object StockFeature : FeatureModule() {
                 color = AjiriwaColors.TextMuted, fontSize = 11.sp,
             )
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Gauge(item.optString("storage_label"), item.optDouble("storage_qty", 0.0), item.optDouble("storage_pct").takeIf { !it.isNaN() }, unit, Color(0xFF64748B), Modifier.weight(1f))
+                Gauge(item.optString("storage_label"), item.optDouble("storage_qty", 0.0), item.optDouble("storage_pct").takeIf { !it.isNaN() }, unit, AjiriwaColors.TextMuted, Modifier.weight(1f))
                 Text("→", color = AjiriwaColors.TextMuted, fontSize = 22.sp)
                 Gauge(item.optString("ready_label"), item.optDouble("ready_qty", 0.0), item.optDouble("ready_pct").takeIf { !it.isNaN() }, unit,
-                    if (bulk) Color(0xFF0EA5E9) else Color(0xFF22C55E), Modifier.weight(1f))
+                    if (bulk) Color(0xFF0EA5E9) else AjiriwaColors.Success, Modifier.weight(1f))
             }
             if ("METER_READING_NEEDED" in flags) {
                 val awaiting = item.optDouble("awaiting_meter_qty", 0.0)

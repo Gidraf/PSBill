@@ -336,7 +336,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     OutlinedTextField(
                         value = stkPhone,
                         onValueChange = { stkPhone = it },
-                        label = { Text("Customer M-Pesa Number (07...)", color = Color.Gray) },
+                        label = { Text("Customer M-Pesa Number (07...)", color = AjiriwaColors.TextSecondary) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = AjiriwaColors.Primary,
@@ -349,8 +349,8 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
             confirmButton = {
                 Button(
                     onClick = { if (stkPhone.isNotBlank()) triggerStk(orderId, stkPhone) },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853))
-                ) { Text("Send STK Push", color = Color.Black, fontWeight = FontWeight.Bold) }
+                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success)
+                ) { Text("Send STK Push", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { stkOrder = null; stkPhone = "" }) {
@@ -463,7 +463,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         OutlinedTextField(
                             value = mpesaCode,
                             onValueChange = { mpesaCode = it },
-                            label = { Text("M-Pesa Receipt Code (e.g. QHK89234X)", color = Color.Gray, fontSize = 11.sp) },
+                            label = { Text("M-Pesa Receipt Code (e.g. QHK89234X)", color = AjiriwaColors.TextSecondary, fontSize = 11.sp) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
@@ -475,7 +475,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         OutlinedTextField(
                             value = mpesaDetails,
                             onValueChange = { mpesaDetails = it },
-                            label = { Text("Full M-Pesa SMS Details (optional)", color = Color.Gray, fontSize = 11.sp) },
+                            label = { Text("Full M-Pesa SMS Details (optional)", color = AjiriwaColors.TextSecondary, fontSize = 11.sp) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = false,
                             maxLines = 4,
@@ -490,7 +490,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 mpesaOptions.take(3).forEach { opt ->
                                     Surface(
-                                        color = if (opt.isMatch) Color(0xFF1B5E20).copy(alpha = 0.4f) else AjiriwaColors.Surface,
+                                        color = if (opt.isMatch) AjiriwaColors.Success.copy(alpha = 0.4f) else AjiriwaColors.Surface,
                                         shape = RoundedCornerShape(6.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -504,7 +504,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                                         Column {
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                 Text(if (opt.txCode.isNotBlank()) opt.txCode else "M-Pesa SMS", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = AjiriwaColors.Primary)
-                                                if (opt.isMatch) Text("⭐ 90% Match", color = Color(0xFF00C853), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                if (opt.isMatch) Text("⭐ 90% Match", color = AjiriwaColors.Success, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                             }
                                             Text(opt.fullBody.take(80) + "...", fontSize = 10.sp, color = AjiriwaColors.TextSecondary, maxLines = 2)
                                         }
@@ -533,9 +533,9 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                                 updateStatus(orderId, "DELIVERED", paymentMethod, mpesaCode, mpesaDetails)
                                 Toast.makeText(context, "✅ Delivery Session Completed", Toast.LENGTH_SHORT).show()
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853)),
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
                             modifier = Modifier.weight(1f)
-                        ) { Text("✅ Mark Delivered", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text("✅ Mark Delivered", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                     }
 
                     HorizontalDivider(color = AjiriwaColors.Surface.copy(alpha = 0.4f))
@@ -545,14 +545,14 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { updateStatus(orderId, "DELIVERED", paymentMethod, mpesaCode, mpesaDetails) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853)),
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
                             modifier = Modifier.weight(1f)
-                        ) { Text("✅ Delivered", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text("✅ Delivered", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                         Button(
                             onClick = { updateStatus(orderId, "PROCESSING", paymentMethod, mpesaCode, mpesaDetails) },
                             colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                             modifier = Modifier.weight(1f)
-                        ) { Text("🚀 Processing", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text("🚀 Processing", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -567,14 +567,14 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                                     mpesaCode = mpesaCode
                                 )
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE65100)),
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Warning),
                             modifier = Modifier.weight(1f)
-                        ) { Text("🖨️ Print Receipt", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text("🖨️ Print Receipt", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                         Button(
                             onClick = { sendReceiptSms(orderId) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D47A1)),
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
                             modifier = Modifier.weight(1f)
-                        ) { Text("📱 SMS Receipt", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text("📱 SMS Receipt", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -738,13 +738,13 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) { Text("Cash sale", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold) }
+                ) { Text("Cash sale", fontSize = 12.sp, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = { showCreateOrderScreen = true },
                     colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) { Text("Create order", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold) }
+                ) { Text("Create order", fontSize = 12.sp, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold) }
             }
         } else {
             Row(
@@ -760,7 +760,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text("Cash sale", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Cash sale", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     Button(
                         onClick = { showCreateOrderScreen = true },
@@ -768,7 +768,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text("+ Create Order", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("+ Create Order", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     IconButton(onClick = { notificationsOpen = true }) {
                         BadgedBox(
@@ -817,7 +817,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     ) {
                         Text(
                             label,
-                            color = if (selected) Color.Black else AjiriwaColors.TextSecondary,
+                            color = if (selected) AjiriwaColors.OnPrimary else AjiriwaColors.TextSecondary,
                             fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                         )
@@ -882,11 +882,11 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = { if (page > 1) { page--; load() } }, enabled = page > 1) {
-                            Text("← Prev", color = if (page > 1) AjiriwaColors.Primary else Color.Gray)
+                            Text("← Prev", color = if (page > 1) AjiriwaColors.Primary else AjiriwaColors.TextSecondary)
                         }
                         Text("Page $page / $totalPages", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                         TextButton(onClick = { if (page < totalPages) { page++; load() } }, enabled = page < totalPages) {
-                            Text("Next →", color = if (page < totalPages) AjiriwaColors.Primary else Color.Gray)
+                            Text("Next →", color = if (page < totalPages) AjiriwaColors.Primary else AjiriwaColors.TextSecondary)
                         }
                     }
                 }
@@ -1019,8 +1019,8 @@ private fun alertSeverityRank(a: JSONObject) = when (a.optString("severity")) {
 private fun statusChipColor(status: String): Color = when (status.uppercase()) {
     "DELIVERED", "COMPLETED", "PAID" -> AjiriwaColors.Success
     "PENDING" -> AjiriwaColors.Warning
-    "PROCESSING", "AWAITING_DELIVERY" -> Color(0xFF3B82F6)
-    "ON_MY_WAY" -> Color(0xFF0288D1)
+    "PROCESSING", "AWAITING_DELIVERY" -> AjiriwaColors.PrimaryAccent
+    "ON_MY_WAY" -> AjiriwaColors.PrimaryAccent
     "CANCELLED", "FAILED" -> AjiriwaColors.Danger
     else -> AjiriwaColors.TextSecondary
 }

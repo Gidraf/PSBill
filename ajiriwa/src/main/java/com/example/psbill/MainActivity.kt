@@ -1,5 +1,6 @@
 package com.example.psbill
 
+import com.example.psbill.ui.theme.AjiriwaColors
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -1122,7 +1123,7 @@ class MainActivity : ComponentActivity() {
                     com.example.psbill.ui.VariantBadge()
                     com.example.psbill.ui.BranchPicker(moduleCtx)
                     if (wsConnected) {
-                        Text("● Live", color = Color(0xFF00E676), fontSize = 11.sp, modifier = Modifier.padding(end = 6.dp))
+                        Text("● Live", color = AjiriwaColors.Primary, fontSize = 11.sp, modifier = Modifier.padding(end = 6.dp))
                     }
                     com.example.psbill.core.CompiledModules.features.forEach { feature ->
                         androidx.compose.runtime.key(feature.nav.key) { feature.TopBarAction(moduleCtx) }
@@ -1132,13 +1133,13 @@ class MainActivity : ComponentActivity() {
                             if (hasCameraPermission) { isScannerOpen = true }
                             else { requestPermissionLauncher.launch(Manifest.permission.CAMERA) }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D)),
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Warning),
                         modifier = Modifier.padding(end = 4.dp)
-                    ) { Text("Scan", color = Color.Black, fontSize = 12.sp) }
+                    ) { Text("Scan", color = AjiriwaColors.OnPrimary, fontSize = 12.sp) }
                     if (com.example.psbill.core.CompiledModules.has("arcade")) Button(
                         onClick = { isManualLinkOpen = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))
-                    ) { Text("Link", color = Color.Black, fontSize = 12.sp) }
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
+                    ) { Text("Link", color = AjiriwaColors.OnPrimary, fontSize = 12.sp) }
                 },
             ) { contentModifier ->
                 Column(modifier = contentModifier) {
@@ -1163,7 +1164,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text(
                                 text = bannerText,
-                                color = Color.White,
+                                color = AjiriwaColors.TextPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -1201,7 +1202,7 @@ class MainActivity : ComponentActivity() {
                                         ) {
                                             Text(
                                                 pair.second,
-                                                color = if (sel) Color.White else Color.Gray,
+                                                color = if (sel) AjiriwaColors.TextPrimary else AjiriwaColors.TextSecondary,
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1405,9 +1406,9 @@ class MainActivity : ComponentActivity() {
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Live Screens", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Live Screens", color = AjiriwaColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 IconButton(onClick = onRefresh) {
-                    Text("Refresh", color = Color(0xFF00E676), fontSize = 12.sp)
+                    Text("Refresh", color = AjiriwaColors.Primary, fontSize = 12.sp)
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
@@ -1417,11 +1418,11 @@ class MainActivity : ComponentActivity() {
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No Connected Screens Found", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("No Connected Screens Found", color = AjiriwaColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "Scan the TV QR code or use 'Link TV' above to link a console screen to this lounge.",
-                            color = Color.Gray,
+                            color = AjiriwaColors.TextSecondary,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 32.dp)
@@ -1467,8 +1468,8 @@ class MainActivity : ComponentActivity() {
         val totalRevenue = device.optDouble("total_revenue", 0.0)
         val hasEndedSession = device.optBoolean("has_ended_session", false)
         
-        val bgColor = if (isOccupied) Color(0xFF1E2638) else Color(0xFF161E2F)
-        val borderColor = if (isOccupied) Color(0xFF00E676) else Color.Transparent
+        val bgColor = if (isOccupied) AjiriwaColors.SurfaceHigh else AjiriwaColors.Surface
+        val borderColor = if (isOccupied) AjiriwaColors.Primary else Color.Transparent
 
         Card(
             modifier = Modifier.fillMaxWidth().border(1.dp, borderColor, RoundedCornerShape(12.dp)).clickable { onShowQueue(device) },
@@ -1483,7 +1484,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Text(
                         device.optString("name", "Unknown"),
-                        color = Color.White,
+                        color = AjiriwaColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         modifier = Modifier.weight(1f)
@@ -1507,8 +1508,8 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(device.optString("console_type", "PS5"), color = Color.Gray, fontSize = 12.sp)
-                    Text("Total Rev: KES ${totalRevenue.toInt()}", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(device.optString("console_type", "PS5"), color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                    Text("Total Rev: KES ${totalRevenue.toInt()}", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
 
                 val uptimeSecs = device.optInt("uptime_seconds", 0)
@@ -1520,11 +1521,11 @@ class MainActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Uptime: $uptimeStr", color = Color(0xFF00E676), fontSize = 11.sp)
+                    Text("Uptime: $uptimeStr", color = AjiriwaColors.Primary, fontSize = 11.sp)
                     if (isAdminUser) {
                         Text(
                             text = if (isAsleep) "SLEEPING" else "AWAKE",
-                            color = if (isAsleep) Color(0xFFFF8A80) else Color(0xFFB9F6CA),
+                            color = if (isAsleep) AjiriwaColors.Danger else Color(0xFFB9F6CA),
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
                         )
@@ -1535,7 +1536,7 @@ class MainActivity : ComponentActivity() {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Status: DISCONNECTED (${disconnectedReason})",
-                        color = Color(0xFFFF8A80),
+                        color = AjiriwaColors.Danger,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp
                     )
@@ -1551,14 +1552,14 @@ class MainActivity : ComponentActivity() {
                     ) {
                         if (billingMode == "PREPAID") {
                             val secsRem = device.optInt("seconds_remaining", 0)
-                            Text("Time Left: ${secsRem / 60}m", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Time Left: ${secsRem / 60}m", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         } else {
                             val secsElap = device.optInt("seconds_elapsed", 0)
-                            Text("Time Elapsed: ${secsElap / 60}m", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Time Elapsed: ${secsElap / 60}m", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
-                        Text("Charge: KES ${activeBillingKes.toInt()}", color = Color(0xFFFFB74D), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Charge: KES ${activeBillingKes.toInt()}", color = AjiriwaColors.Warning, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
-                    Text("Game: $game", color = Color.White, fontSize = 11.sp)
+                    Text("Game: $game", color = AjiriwaColors.TextPrimary, fontSize = 11.sp)
                     
                     Spacer(modifier = Modifier.height(8.dp))
                     if (hasEndedSession) {
@@ -1568,11 +1569,11 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Button(
                                 onClick = { onContinue(device.optString("id")) },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D)),
+                                colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Warning),
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text("CONTINUE", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("CONTINUE", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                             Button(
                                 onClick = { onReset(device.optString("id")) },
@@ -1580,15 +1581,15 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text("RESET", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("RESET", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                             Button(
                                 onClick = { onShowQueue(device) },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0B0F19)),
-                                modifier = Modifier.weight(1f).border(1.dp, Color(0xFF334155), RoundedCornerShape(50.dp)),
+                                colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Canvas),
+                                modifier = Modifier.weight(1f).border(1.dp, AjiriwaColors.Border, RoundedCornerShape(50.dp)),
                                 contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text("QUEUE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("QUEUE", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     } else {
@@ -1602,21 +1603,21 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text("STOP", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("STOP", color = AjiriwaColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             Button(
                                 onClick = { onShowQueue(device) },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0B0F19)),
-                                modifier = Modifier.weight(1f).border(1.dp, Color(0xFF334155), RoundedCornerShape(50.dp)),
+                                colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Canvas),
+                                modifier = Modifier.weight(1f).border(1.dp, AjiriwaColors.Border, RoundedCornerShape(50.dp)),
                                 contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text("QUEUE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("QUEUE", color = AjiriwaColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 } else {
                     if (!isDisconnected) {
-                        Text("Status: Available", color = Color.Gray, fontSize = 12.sp)
+                        Text("Status: Available", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
@@ -1625,20 +1626,20 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Button(
                             onClick = { onStart(device) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(0.dp),
                             enabled = !isDisconnected
                         ) {
-                            Text(if (isDisconnected) "OFFLINE" else "START", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(if (isDisconnected) "OFFLINE" else "START", color = AjiriwaColors.OnPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Button(
                             onClick = { onShowQueue(device) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0B0F19)),
-                            modifier = Modifier.weight(1f).border(1.dp, Color(0xFF334155), RoundedCornerShape(50.dp)),
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Canvas),
+                            modifier = Modifier.weight(1f).border(1.dp, AjiriwaColors.Border, RoundedCornerShape(50.dp)),
                             contentPadding = PaddingValues(0.dp)
                         ) {
-                            Text("QUEUE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("QUEUE", color = AjiriwaColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1660,23 +1661,23 @@ class MainActivity : ComponentActivity() {
                             })
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isAsleep) Color(0xFF00E676) else Color(0xFF475569)
+                            containerColor = if (isAsleep) AjiriwaColors.Primary else AjiriwaColors.Border
                         ),
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(0.dp)
                     ) {
-                        Text(if (isAsleep) "WAKE UP SCREEN" else "SLEEP SCREEN", color = if (isAsleep) Color.Black else Color.White, fontSize = 12.sp)
+                        Text(if (isAsleep) "WAKE UP SCREEN" else "SLEEP SCREEN", color = if (isAsleep) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary, fontSize = 12.sp)
                     }
                 }
                 
                 val recent = device.optJSONArray("recent_sessions")
                 if (recent != null && recent.length() > 0) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+                    HorizontalDivider(color = AjiriwaColors.TextPrimary.copy(alpha = 0.1f))
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Recent Sessions:",
-                        color = Color.Gray,
+                        color = AjiriwaColors.TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -1689,12 +1690,12 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text(
                                 text = "${session.optString("game_name", "Game")} (${session.optInt("duration_minutes", 0)}m)",
-                                color = Color.White.copy(alpha = 0.7f),
+                                color = AjiriwaColors.TextPrimary.copy(alpha = 0.7f),
                                 fontSize = 11.sp
                             )
                             Text(
                                 text = "KES ${session.optDouble("amount_charged_kes", 0.0).toInt()}",
-                                color = Color(0xFF00E676),
+                                color = AjiriwaColors.Primary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1712,21 +1713,21 @@ class MainActivity : ComponentActivity() {
                 .fillMaxSize()
                 .padding(16.dp)
         ) {
-            Text("Lounge Activity Log", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Lounge Activity Log", color = AjiriwaColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
-            Text("Real-time stream of lounge events", color = Color.Gray, fontSize = 12.sp)
+            Text("Real-time stream of lounge events", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
             Spacer(modifier = Modifier.height(16.dp))
             
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xFF070A13), shape = RoundedCornerShape(8.dp))
-                    .border(1.dp, Color(0xFF1E2638), shape = RoundedCornerShape(8.dp))
+                    .border(1.dp, AjiriwaColors.SurfaceHigh, shape = RoundedCornerShape(8.dp))
                     .padding(12.dp)
             ) {
                 if (systemLogs.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No events received yet", color = Color.Gray, fontSize = 14.sp)
+                        Text("No events received yet", color = AjiriwaColors.TextSecondary, fontSize = 14.sp)
                     }
                 } else {
                     LazyColumn(
@@ -1749,9 +1750,9 @@ class MainActivity : ComponentActivity() {
                             }
                             
                             val levelColor = when (level.uppercase()) {
-                                "SUCCESS" -> Color(0xFF00E676)
-                                "WARNING" -> Color(0xFFFFB74D)
-                                "ERROR" -> Color(0xFFEF5350)
+                                "SUCCESS" -> AjiriwaColors.Primary
+                                "WARNING" -> AjiriwaColors.Warning
+                                "ERROR" -> AjiriwaColors.Danger
                                 else -> Color(0xFFE0E0E0)
                             }
                             
@@ -1760,9 +1761,9 @@ class MainActivity : ComponentActivity() {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                Text("[$timeStr]", color = Color.Gray, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                                Text("[$timeStr]", color = AjiriwaColors.TextSecondary, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
                                 Text("[$level]", color = levelColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-                                Text(message, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                Text(message, color = AjiriwaColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -1806,7 +1807,7 @@ class MainActivity : ComponentActivity() {
 
         LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             item {
-                Text("Configure Console Screen", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Configure Console Screen", color = AjiriwaColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(16.dp))
                 
                 OutlinedTextField(
@@ -1815,9 +1816,9 @@ class MainActivity : ComponentActivity() {
                     label = { Text("Device Name (e.g. Screen 1)") },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF00E676),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        focusedBorderColor = AjiriwaColors.Primary,
+                        focusedTextColor = AjiriwaColors.TextPrimary,
+                        unfocusedTextColor = AjiriwaColors.TextPrimary
                     )
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1828,24 +1829,24 @@ class MainActivity : ComponentActivity() {
                     label = { Text("MAC Address (e.g. 02:00:00:00:00:00)") },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF00E676),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        focusedBorderColor = AjiriwaColors.Primary,
+                        focusedTextColor = AjiriwaColors.TextPrimary,
+                        unfocusedTextColor = AjiriwaColors.TextPrimary
                     )
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 
-                Text("Console Type", color = Color.White, modifier = Modifier.padding(vertical = 4.dp))
+                Text("Console Type", color = AjiriwaColors.TextPrimary, modifier = Modifier.padding(vertical = 4.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     consoleOptions.forEach { option ->
                         Button(
                             onClick = { console = option },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (console == option) Color(0xFF00E676) else Color(0xFF161E2F)
+                                containerColor = if (console == option) AjiriwaColors.Primary else AjiriwaColors.Surface
                             ),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(option, color = if (console == option) Color.Black else Color.White)
+                            Text(option, color = if (console == option) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary)
                         }
                     }
                 }
@@ -1858,9 +1859,9 @@ class MainActivity : ComponentActivity() {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF00E676),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        focusedBorderColor = AjiriwaColors.Primary,
+                        focusedTextColor = AjiriwaColors.TextPrimary,
+                        unfocusedTextColor = AjiriwaColors.TextPrimary
                     )
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1872,19 +1873,19 @@ class MainActivity : ComponentActivity() {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF00E676),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
+                        focusedBorderColor = AjiriwaColors.Primary,
+                        focusedTextColor = AjiriwaColors.TextPrimary,
+                        unfocusedTextColor = AjiriwaColors.TextPrimary
                     )
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 
                 Button(
                     onClick = { registerDevice() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Register & Save Pricing", color = Color.Black)
+                    Text("Register & Save Pricing", color = AjiriwaColors.OnPrimary)
                 }
             }
         }
@@ -1961,9 +1962,9 @@ class MainActivity : ComponentActivity() {
         if (report == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Color(0xFF00E676))
+                    CircularProgressIndicator(color = AjiriwaColors.Primary)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Loading daily analytics...", color = Color.Gray)
+                    Text("Loading daily analytics...", color = AjiriwaColors.TextSecondary)
                 }
             }
             return
@@ -1982,8 +1983,8 @@ class MainActivity : ComponentActivity() {
 
         LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text("Daily Lounge Analytics", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(java.text.SimpleDateFormat("EEEE, d MMM yyyy", java.util.Locale.US).format(java.util.Date()), color = Color.Gray, fontSize = 13.sp)
+                Text("Daily Lounge Analytics", color = AjiriwaColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(java.text.SimpleDateFormat("EEEE, d MMM yyyy", java.util.Locale.US).format(java.util.Date()), color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
@@ -1993,20 +1994,20 @@ class MainActivity : ComponentActivity() {
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(modifier = Modifier.padding(20.dp).fillMaxWidth()) {
-                        Text("Revenue Summary", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
+                        Text("Revenue Summary", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("KES ${String.format("%.0f", totalRevenue)}", color = Color(0xFF00E676), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("Revenue", color = Color.Gray, fontSize = 12.sp)
+                                Text("KES ${String.format("%.0f", totalRevenue)}", color = AjiriwaColors.Primary, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Revenue", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("$totalMins", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("Minutes", color = Color.Gray, fontSize = 12.sp)
+                                Text("$totalMins", color = AjiriwaColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Minutes", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("$sessionCount", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("Sessions", color = Color.Gray, fontSize = 12.sp)
+                                Text("$sessionCount", color = AjiriwaColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Sessions", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                             }
                         }
                     }
@@ -2017,33 +2018,33 @@ class MainActivity : ComponentActivity() {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { sendEmail() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D)),
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Warning),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Email Report", color = Color.Black, fontSize = 13.sp)
+                        Text("Email Report", color = AjiriwaColors.OnPrimary, fontSize = 13.sp)
                     }
                     Button(
                         onClick = { downloadCsv() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
                         modifier = Modifier.weight(1f),
                         enabled = !isDownloading
                     ) {
                         if (isDownloading) {
-                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(color = AjiriwaColors.TextPrimary, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         } else {
-                            Text("Download CSV", color = Color.White, fontSize = 13.sp)
+                            Text("Download CSV", color = AjiriwaColors.TextPrimary, fontSize = 13.sp)
                         }
                     }
                 }
             }
 
             item {
-                Text("Session Logs (${sessionsList.size})", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Session Logs (${sessionsList.size})", color = AjiriwaColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
 
             items(sessionsList) { log ->
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)),
+                    colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -2053,14 +2054,14 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(log.optString("game_name", "Unknown Game"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("${log.optString("console_type", "")} • ${log.optInt("duration_minutes")} min", color = Color.Gray, fontSize = 12.sp)
+                            Text(log.optString("game_name", "Unknown Game"), color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("${log.optString("console_type", "")} • ${log.optInt("duration_minutes")} min", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                             val billing = log.optString("billing_mode", "")
                             if (billing.isNotEmpty()) {
-                                Text(billing, color = Color(0xFF4FC3F7), fontSize = 11.sp)
+                                Text(billing, color = AjiriwaColors.Primary, fontSize = 11.sp)
                             }
                         }
-                        Text("KES ${String.format("%.0f", log.optDouble("amount_charged_kes", 0.0))}", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("KES ${String.format("%.0f", log.optDouble("amount_charged_kes", 0.0))}", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
             }
@@ -2068,7 +2069,7 @@ class MainActivity : ComponentActivity() {
             if (sessionsList.isEmpty()) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                        Text("No sessions recorded today", color = Color.Gray, fontSize = 14.sp)
+                        Text("No sessions recorded today", color = AjiriwaColors.TextSecondary, fontSize = 14.sp)
                     }
                 }
             }
@@ -2090,13 +2091,13 @@ class MainActivity : ComponentActivity() {
 
         LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
-                Text("Settings", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Settings", color = AjiriwaColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
 
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)), shape = RoundedCornerShape(12.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), shape = RoundedCornerShape(12.dp)) {
                     Column(modifier = Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Server Configuration", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Server Configuration", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         OutlinedTextField(
                             value = editableServer,
                             onValueChange = {
@@ -2104,14 +2105,14 @@ class MainActivity : ComponentActivity() {
                                 onServerDomainChange(it)
                             },
                             label = { Text("API Server Domain") },
-                            placeholder = { Text("e.g. api.ajiriwa.gidraf.dev", color = Color.DarkGray) },
+                            placeholder = { Text("e.g. api.ajiriwa.gidraf.dev", color = AjiriwaColors.TextMuted) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF00E676),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                unfocusedBorderColor = Color.DarkGray
+                                focusedBorderColor = AjiriwaColors.Primary,
+                                focusedTextColor = AjiriwaColors.TextPrimary,
+                                unfocusedTextColor = AjiriwaColors.TextPrimary,
+                                unfocusedBorderColor = AjiriwaColors.TextMuted
                             )
                         )
                         Button(
@@ -2119,21 +2120,21 @@ class MainActivity : ComponentActivity() {
                                 onServerDomainChange(editableServer)
                                 onSaveServer()
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Save Server", color = Color.Black, fontWeight = FontWeight.Bold)
+                            Text("Save Server", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
 
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)), shape = RoundedCornerShape(12.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), shape = RoundedCornerShape(12.dp)) {
                     Column(modifier = Modifier.padding(16.dp).fillMaxWidth()) {
-                        Text("Account", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Account", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Lounge ID: $partner", color = Color.White, fontSize = 14.sp)
+                        Text("Lounge ID: $partner", color = AjiriwaColors.TextPrimary, fontSize = 14.sp)
                     }
                 }
             }
@@ -2148,7 +2149,7 @@ class MainActivity : ComponentActivity() {
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF1744)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Log Out", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Log Out", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2185,7 +2186,7 @@ class MainActivity : ComponentActivity() {
                         .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(
                             com.example.psbill.ui.theme.AjiriwaColors.PrimaryAccent, com.example.psbill.ui.theme.AjiriwaColors.Secondary))),
                     contentAlignment = Alignment.Center,
-                ) { Text(appName.take(1).uppercase(), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold) }
+                ) { Text(appName.take(1).uppercase(), color = AjiriwaColors.TextPrimary, fontSize = 34.sp, fontWeight = FontWeight.Bold) }
                 Text(appName, style = MaterialTheme.typography.headlineMedium, color = com.example.psbill.ui.theme.AjiriwaColors.TextPrimary)
                 Text("Sign in to run your business", style = MaterialTheme.typography.bodyMedium,
                     color = com.example.psbill.ui.theme.AjiriwaColors.TextSecondary)
@@ -2281,9 +2282,9 @@ class MainActivity : ComponentActivity() {
                     enabled = !isLoading
                 ) {
                     if (isLoading) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(color = AjiriwaColors.TextPrimary, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                     } else {
-                        Text("Sign in", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Sign in", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
 
@@ -2328,8 +2329,8 @@ class MainActivity : ComponentActivity() {
         
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = Color(0xFF161E2F),
-            title = { Text("Link TV Manually", color = Color.White) },
+            containerColor = AjiriwaColors.Surface,
+            title = { Text("Link TV Manually", color = AjiriwaColors.TextPrimary) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -2338,9 +2339,9 @@ class MainActivity : ComponentActivity() {
                         label = { Text("TV Fingerprint (from TV screen)") },
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF00E676),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
+                            focusedBorderColor = AjiriwaColors.Primary,
+                            focusedTextColor = AjiriwaColors.TextPrimary,
+                            unfocusedTextColor = AjiriwaColors.TextPrimary
                         )
                     )
                     OutlinedTextField(
@@ -2349,23 +2350,23 @@ class MainActivity : ComponentActivity() {
                         label = { Text("TV Nickname / Location") },
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF00E676),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
+                            focusedBorderColor = AjiriwaColors.Primary,
+                            focusedTextColor = AjiriwaColors.TextPrimary,
+                            unfocusedTextColor = AjiriwaColors.TextPrimary
                         )
                     )
-                    Text("Console Type", color = Color.White)
+                    Text("Console Type", color = AjiriwaColors.TextPrimary)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("PS5", "PS4", "XBOX", "PC").forEach { option ->
                             Button(
                                 onClick = { consoleType = option },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (consoleType == option) Color(0xFF00E676) else Color(0xFF0B0F19)
+                                    containerColor = if (consoleType == option) AjiriwaColors.Primary else AjiriwaColors.Canvas
                                 ),
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text(option, color = if (consoleType == option) Color.Black else Color.White, fontSize = 10.sp)
+                                Text(option, color = if (consoleType == option) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary, fontSize = 10.sp)
                             }
                         }
                     }
@@ -2375,14 +2376,14 @@ class MainActivity : ComponentActivity() {
                 Button(
                     onClick = { onConfirm(fingerprint, tvName, consoleType) },
                     enabled = fingerprint.isNotEmpty() && tvName.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))
+                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
                 ) {
-                    Text("Link Device", color = Color.Black)
+                    Text("Link Device", color = AjiriwaColors.OnPrimary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = Color.Gray)
+                    Text("Cancel", color = AjiriwaColors.TextSecondary)
                 }
             }
         )
@@ -2430,25 +2431,25 @@ class MainActivity : ComponentActivity() {
 
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = Color(0xFF161E2F),
-            title = { Text("Start Session: ${device.optString("name")}", color = Color.White) },
+            containerColor = AjiriwaColors.Surface,
+            title = { Text("Start Session: ${device.optString("name")}", color = AjiriwaColors.TextPrimary) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Select Mode", color = Color.Gray, fontSize = 12.sp)
+                    Text("Select Mode", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                     Row(modifier = Modifier.fillMaxWidth()) {
                         supportedModes.forEach { m ->
                             Button(
                                 onClick = { mode = m },
-                                colors = ButtonDefaults.buttonColors(containerColor = if (mode == m) Color(0xFF00E676) else Color(0xFF0B0F19)),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (mode == m) AjiriwaColors.Primary else AjiriwaColors.Canvas),
                                 modifier = Modifier.weight(1f).padding(4.dp)
                             ) {
-                                Text(m, color = if (mode == m) Color.Black else Color.White, fontSize = 10.sp)
+                                Text(m, color = if (mode == m) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary, fontSize = 10.sp)
                             }
                         }
                     }
                     
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Quick Game Selection", color = Color.Gray, fontSize = 12.sp)
+                    Text("Quick Game Selection", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                     if (isLoadingGames) {
                         Box(
@@ -2456,7 +2457,7 @@ class MainActivity : ComponentActivity() {
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(
-                                color = Color(0xFF00E676),
+                                color = AjiriwaColors.Primary,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -2471,10 +2472,10 @@ class MainActivity : ComponentActivity() {
                                 Button(
                                     onClick = { game = gName },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isSelected) Color(0xFF00E676) else Color(0xFF0B0F19),
-                                        contentColor = if (isSelected) Color.Black else Color.White
+                                        containerColor = if (isSelected) AjiriwaColors.Primary else AjiriwaColors.Canvas,
+                                        contentColor = if (isSelected) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary
                                     ),
-                                    modifier = Modifier.border(1.dp, Color(0xFF00E676).copy(alpha = 0.3f), RoundedCornerShape(8.dp)),
+                                    modifier = Modifier.border(1.dp, AjiriwaColors.Primary.copy(alpha = 0.3f), RoundedCornerShape(8.dp)),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
@@ -2483,35 +2484,35 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     } else {
-                        Text("No games configured. Type game name below.", color = Color.Gray, fontSize = 10.sp)
+                        Text("No games configured. Type game name below.", color = AjiriwaColors.TextSecondary, fontSize = 10.sp)
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = game,
                         onValueChange = { game = it },
-                        label = { Text("Game Name", color = Color.Gray) },
+                        label = { Text("Game Name", color = AjiriwaColors.TextSecondary) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF00E676),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
+                            focusedBorderColor = AjiriwaColors.Primary,
+                            focusedTextColor = AjiriwaColors.TextPrimary,
+                            unfocusedTextColor = AjiriwaColors.TextPrimary
                         )
                     )
                     
                     if (mode == "PREPAID") {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Prepaid voucher must be generated from Admin Dashboard", color = Color.LightGray, fontSize = 11.sp)
+                        Text("Prepaid voucher must be generated from Admin Dashboard", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         OutlinedTextField(
                             value = voucherCode,
                             onValueChange = { voucherCode = it },
-                            label = { Text("Voucher Code", color = Color.Gray) },
+                            label = { Text("Voucher Code", color = AjiriwaColors.TextSecondary) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF00E676),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedBorderColor = AjiriwaColors.Primary,
+                                focusedTextColor = AjiriwaColors.TextPrimary,
+                                unfocusedTextColor = AjiriwaColors.TextPrimary
                             )
                         )
                     }
@@ -2519,7 +2520,7 @@ class MainActivity : ComponentActivity() {
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = allowOvertime, onCheckedChange = { allowOvertime = it })
-                        Text("Allow Overtime", color = Color.White)
+                        Text("Allow Overtime", color = AjiriwaColors.TextPrimary)
                     }
 
                     // Loser Pay Toggle
@@ -2530,13 +2531,13 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxWidth()
                                 .background(
                                     if (isLoserPay) Color(0xFF78350F).copy(alpha = 0.2f)
-                                    else Color(0xFF0B0F19),
+                                    else AjiriwaColors.Canvas,
                                     RoundedCornerShape(8.dp)
                                 )
                                 .border(
                                     1.dp,
-                                    if (isLoserPay) Color(0xFFFBBF24)
-                                    else Color(0xFF00E676).copy(alpha = 0.1f),
+                                    if (isLoserPay) AjiriwaColors.Warning
+                                    else AjiriwaColors.Primary.copy(alpha = 0.1f),
                                     RoundedCornerShape(8.dp)
                                 )
                                 .clickable { isLoserPay = !isLoserPay }
@@ -2545,16 +2546,16 @@ class MainActivity : ComponentActivity() {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("⚔  Loser Pay Mode", color = if (isLoserPay) Color(0xFFFBBF24) else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("The loser of each round pays the bill", color = Color.Gray, fontSize = 10.sp)
+                                Text("⚔  Loser Pay Mode", color = if (isLoserPay) AjiriwaColors.Warning else AjiriwaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("The loser of each round pays the bill", color = AjiriwaColors.TextSecondary, fontSize = 10.sp)
                             }
                             Switch(
                                 checked = isLoserPay,
                                 onCheckedChange = { isLoserPay = it },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.Black,
-                                    checkedTrackColor = Color(0xFFFBBF24),
-                                    uncheckedThumbColor = Color.Gray,
+                                    checkedThumbColor = AjiriwaColors.OnPrimary,
+                                    checkedTrackColor = AjiriwaColors.Warning,
+                                    uncheckedThumbColor = AjiriwaColors.TextSecondary,
                                     uncheckedTrackColor = Color(0xFF1F2937)
                                 )
                             )
@@ -2565,26 +2566,26 @@ class MainActivity : ComponentActivity() {
                             OutlinedTextField(
                                 value = playerA,
                                 onValueChange = { playerA = it },
-                                label = { Text("Player A Name", color = Color.Gray) },
+                                label = { Text("Player A Name", color = AjiriwaColors.TextSecondary) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color(0xFFFBBF24),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
+                                    focusedBorderColor = AjiriwaColors.Warning,
+                                    focusedTextColor = AjiriwaColors.TextPrimary,
+                                    unfocusedTextColor = AjiriwaColors.TextPrimary
                                 )
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = playerB,
                                 onValueChange = { playerB = it },
-                                label = { Text("Player B Name", color = Color.Gray) },
+                                label = { Text("Player B Name", color = AjiriwaColors.TextSecondary) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color(0xFFFBBF24),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
+                                    focusedBorderColor = AjiriwaColors.Warning,
+                                    focusedTextColor = AjiriwaColors.TextPrimary,
+                                    unfocusedTextColor = AjiriwaColors.TextPrimary
                                 )
                             )
                         }
@@ -2597,7 +2598,7 @@ class MainActivity : ComponentActivity() {
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDismiss) { Text("Cancel", color = Color.Gray) }
+                TextButton(onClick = onDismiss) { Text("Cancel", color = AjiriwaColors.TextSecondary) }
             }
         )
     }
@@ -2606,13 +2607,13 @@ class MainActivity : ComponentActivity() {
     fun QRScannerDialog(onDismiss: () -> Unit, onScan: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = Color.Black,
+            containerColor = AjiriwaColors.OnPrimary,
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
             text = {
                 Box(modifier = Modifier.fillMaxSize()) {
                     ScannerView(onScan)
                     IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)) {
-                        Text("X", color = Color.White, fontSize = 24.sp)
+                        Text("X", color = AjiriwaColors.TextPrimary, fontSize = 24.sp)
                     }
                 }
             },
@@ -2804,12 +2805,12 @@ class MainActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Prepaid Vouchers", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("Prepaid Vouchers", color = AjiriwaColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Button(
                         onClick = { isGenerating = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
                     ) {
-                        Text("Generate Voucher", color = Color.Black)
+                        Text("Generate Voucher", color = AjiriwaColors.OnPrimary)
                     }
                 }
             }
@@ -2817,7 +2818,7 @@ class MainActivity : ComponentActivity() {
             if (vouchersList.isEmpty()) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        Text("No vouchers found. Click Generate to create one.", color = Color.Gray, fontSize = 14.sp)
+                        Text("No vouchers found. Click Generate to create one.", color = AjiriwaColors.TextSecondary, fontSize = 14.sp)
                     }
                 }
             } else {
@@ -2828,12 +2829,12 @@ class MainActivity : ComponentActivity() {
                     val game = voucher.optString("game_name", "Any Game")
                     val used = voucher.optBoolean("is_used", false)
                     
-                    val statusColor = if (used) Color.Red else Color(0xFF00E676)
+                    val statusColor = if (used) Color.Red else AjiriwaColors.Primary
                     val statusText = if (used) "USED" else "UNUSED"
 
                     val voucherId = voucher.optString("id")
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)),
+                        colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -2845,7 +2846,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Text(
                                     text = code,
-                                    color = Color.White,
+                                    color = AjiriwaColors.TextPrimary,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
@@ -2865,9 +2866,9 @@ class MainActivity : ComponentActivity() {
                                     Text(statusText, color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            Text("$dur mins • KES ${amt.toInt()} • $game", color = Color.LightGray, fontSize = 12.sp)
+                            Text("$dur mins • KES ${amt.toInt()} • $game", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                             if (voucher.optBoolean("allow_overtime", false)) {
-                                Text("Overtime allowed", color = Color(0xFFFFB74D), fontSize = 11.sp)
+                                Text("Overtime allowed", color = AjiriwaColors.Warning, fontSize = 11.sp)
                             }
                             if (!used && canSendSms) {
                                 TextButton(
@@ -2878,7 +2879,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
                                 ) {
-                                    Text("Send via SMS", color = Color(0xFF4FC3F7), fontSize = 12.sp)
+                                    Text("Send via SMS", color = AjiriwaColors.Primary, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -2895,17 +2896,17 @@ class MainActivity : ComponentActivity() {
                         Button(
                             onClick = { if (currentPage > 1) currentPage-- },
                             enabled = currentPage > 1,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2638))
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.SurfaceHigh)
                         ) {
-                            Text("Prev", color = Color.White)
+                            Text("Prev", color = AjiriwaColors.TextPrimary)
                         }
-                        Text("Page $currentPage of $maxPages ($totalVouchers total)", color = Color.Gray, fontSize = 13.sp)
+                        Text("Page $currentPage of $maxPages ($totalVouchers total)", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
                         Button(
                             onClick = { if (currentPage < maxPages) currentPage++ },
                             enabled = currentPage < maxPages,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2638))
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.SurfaceHigh)
                         ) {
-                            Text("Next", color = Color.White)
+                            Text("Next", color = AjiriwaColors.TextPrimary)
                         }
                     }
                 }
@@ -2915,8 +2916,8 @@ class MainActivity : ComponentActivity() {
         if (isGenerating) {
             AlertDialog(
                 onDismissRequest = { isGenerating = false },
-                containerColor = Color(0xFF161E2F),
-                title = { Text("Generate Voucher", color = Color.White) },
+                containerColor = AjiriwaColors.Surface,
+                title = { Text("Generate Voucher", color = AjiriwaColors.TextPrimary) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
@@ -2926,9 +2927,9 @@ class MainActivity : ComponentActivity() {
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF00E676),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedBorderColor = AjiriwaColors.Primary,
+                                focusedTextColor = AjiriwaColors.TextPrimary,
+                                unfocusedTextColor = AjiriwaColors.TextPrimary
                             )
                         )
                         OutlinedTextField(
@@ -2938,13 +2939,13 @@ class MainActivity : ComponentActivity() {
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF00E676),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedBorderColor = AjiriwaColors.Primary,
+                                focusedTextColor = AjiriwaColors.TextPrimary,
+                                unfocusedTextColor = AjiriwaColors.TextPrimary
                             )
                         )
                         
-                        Text("Game Bound", color = Color.White, fontSize = 12.sp)
+                        Text("Game Bound", color = AjiriwaColors.TextPrimary, fontSize = 12.sp)
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -2954,8 +2955,8 @@ class MainActivity : ComponentActivity() {
                                 Button(
                                     onClick = { selectedGameName = name },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isSelected) Color(0xFF00E676) else Color(0xFF0B0F19),
-                                        contentColor = if (isSelected) Color.Black else Color.White
+                                        containerColor = if (isSelected) AjiriwaColors.Primary else AjiriwaColors.Canvas,
+                                        contentColor = if (isSelected) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary
                                     )
                                 ) {
                                     Text(name, fontSize = 11.sp)
@@ -2969,9 +2970,9 @@ class MainActivity : ComponentActivity() {
                             label = { Text("Selected Game Bound") },
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF00E676),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedBorderColor = AjiriwaColors.Primary,
+                                focusedTextColor = AjiriwaColors.TextPrimary,
+                                unfocusedTextColor = AjiriwaColors.TextPrimary
                             )
                         )
                         
@@ -2981,9 +2982,9 @@ class MainActivity : ComponentActivity() {
                             label = { Text("Custom Code (Optional)") },
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF00E676),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedBorderColor = AjiriwaColors.Primary,
+                                focusedTextColor = AjiriwaColors.TextPrimary,
+                                unfocusedTextColor = AjiriwaColors.TextPrimary
                             )
                         )
                         Row(
@@ -2992,13 +2993,13 @@ class MainActivity : ComponentActivity() {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text("Allow Overtime", color = Color.White, fontSize = 14.sp)
-                                Text("Player can continue beyond voucher time", color = Color.Gray, fontSize = 11.sp)
+                                Text("Allow Overtime", color = AjiriwaColors.TextPrimary, fontSize = 14.sp)
+                                Text("Player can continue beyond voucher time", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                             }
                             Switch(
                                 checked = allowOvertime,
                                 onCheckedChange = { allowOvertime = it },
-                                colors = androidx.compose.material3.SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676), checkedTrackColor = Color(0xFF00E676).copy(alpha = 0.4f))
+                                colors = androidx.compose.material3.SwitchDefaults.colors(checkedThumbColor = AjiriwaColors.Primary, checkedTrackColor = AjiriwaColors.Primary.copy(alpha = 0.4f))
                             )
                         }
                     }
@@ -3006,14 +3007,14 @@ class MainActivity : ComponentActivity() {
                 confirmButton = {
                     Button(
                         onClick = { createVoucher() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
                     ) {
-                        Text("Generate", color = Color.Black)
+                        Text("Generate", color = AjiriwaColors.OnPrimary)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { isGenerating = false }) {
-                        Text("Cancel", color = Color.Gray)
+                        Text("Cancel", color = AjiriwaColors.TextSecondary)
                     }
                 }
             )
@@ -3022,11 +3023,11 @@ class MainActivity : ComponentActivity() {
         if (showSmsDialog) {
             AlertDialog(
                 onDismissRequest = { showSmsDialog = false },
-                containerColor = Color(0xFF161E2F),
-                title = { Text("Send Voucher via SMS", color = Color.White) },
+                containerColor = AjiriwaColors.Surface,
+                title = { Text("Send Voucher via SMS", color = AjiriwaColors.TextPrimary) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Enter the recipient's phone number (with country code, e.g. +254712345678)", color = Color.Gray, fontSize = 13.sp)
+                        Text("Enter the recipient's phone number (with country code, e.g. +254712345678)", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
                         OutlinedTextField(
                             value = smsSendPhone,
                             onValueChange = { smsSendPhone = it },
@@ -3034,9 +3035,9 @@ class MainActivity : ComponentActivity() {
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF4FC3F7),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedBorderColor = AjiriwaColors.Primary,
+                                focusedTextColor = AjiriwaColors.TextPrimary,
+                                unfocusedTextColor = AjiriwaColors.TextPrimary
                             )
                         )
                     }
@@ -3066,14 +3067,14 @@ class MainActivity : ComponentActivity() {
                                 showSmsDialog = false
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4FC3F7))
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
                     ) {
-                        Text("Send", color = Color.Black)
+                        Text("Send", color = AjiriwaColors.OnPrimary)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showSmsDialog = false }) {
-                        Text("Cancel", color = Color.Gray)
+                        Text("Cancel", color = AjiriwaColors.TextSecondary)
                     }
                 }
             )
@@ -3082,8 +3083,8 @@ class MainActivity : ComponentActivity() {
         if (showCreatedCode.isNotEmpty()) {
             AlertDialog(
                 onDismissRequest = { showCreatedCode = "" },
-                containerColor = Color(0xFF0B0F19),
-                title = { Text("Voucher Generated Successfully", color = Color(0xFF00E676), textAlign = TextAlign.Center) },
+                containerColor = AjiriwaColors.Canvas,
+                title = { Text("Voucher Generated Successfully", color = AjiriwaColors.Primary, textAlign = TextAlign.Center) },
                 text = {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -3092,15 +3093,15 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text(
                             text = showCreatedCode,
-                            color = Color.White,
+                            color = AjiriwaColors.TextPrimary,
                             fontSize = 32.sp,
                             fontWeight = FontWeight.ExtraBold,
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF161E2F), RoundedCornerShape(8.dp))
-                                .border(1.dp, Color(0xFF00E676), RoundedCornerShape(8.dp))
+                                .background(AjiriwaColors.Surface, RoundedCornerShape(8.dp))
+                                .border(1.dp, AjiriwaColors.Primary, RoundedCornerShape(8.dp))
                                 .padding(vertical = 12.dp)
                                 .clickable {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -3111,19 +3112,19 @@ class MainActivity : ComponentActivity() {
                         )
                         Text(
                             text = "Linked to Game: $selectedGameName\nDuration: $durationMinutes minutes\nAmount: KES $amountKes",
-                            color = Color.LightGray,
+                            color = AjiriwaColors.TextSecondary,
                             fontSize = 14.sp,
                             textAlign = TextAlign.Center
                         )
-                        Text("Tap code to copy", color = Color.Gray, fontSize = 11.sp)
+                        Text("Tap code to copy", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                     }
                 },
                 confirmButton = {
                     Button(
                         onClick = { showCreatedCode = "" },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
                     ) {
-                        Text("Done", color = Color.Black)
+                        Text("Done", color = AjiriwaColors.OnPrimary)
                     }
                 }
             )
@@ -3221,12 +3222,12 @@ class MainActivity : ComponentActivity() {
 
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = Color(0xFF0F172A),
+            containerColor = AjiriwaColors.SurfaceAlt,
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
             title = {
                 Text(
                     text = "History: ${device.optString("name")}",
-                    color = Color.White,
+                    color = AjiriwaColors.TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
@@ -3239,7 +3240,7 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Filters row
-                    Text("Date Filter", color = Color.Gray, fontSize = 12.sp)
+                    Text("Date Filter", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -3252,12 +3253,12 @@ class MainActivity : ComponentActivity() {
                                     currentPage = 1
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isSelected) Color(0xFF00E676) else Color(0xFF161E2F)
+                                    containerColor = if (isSelected) AjiriwaColors.Primary else AjiriwaColors.Surface
                                 ),
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(0.dp)
                             ) {
-                                Text(f, color = if (isSelected) Color.Black else Color.White, fontSize = 10.sp)
+                                Text(f, color = if (isSelected) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary, fontSize = 10.sp)
                             }
                         }
                     }
@@ -3273,9 +3274,9 @@ class MainActivity : ComponentActivity() {
                                 label = { Text("Start Date (YYYY-MM-DD)", fontSize = 10.sp) },
                                 modifier = Modifier.weight(1f),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color(0xFF00E676),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
+                                    focusedBorderColor = AjiriwaColors.Primary,
+                                    focusedTextColor = AjiriwaColors.TextPrimary,
+                                    unfocusedTextColor = AjiriwaColors.TextPrimary
                                 )
                             )
                             OutlinedTextField(
@@ -3284,22 +3285,22 @@ class MainActivity : ComponentActivity() {
                                 label = { Text("End Date (YYYY-MM-DD)", fontSize = 10.sp) },
                                 modifier = Modifier.weight(1f),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color(0xFF00E676),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
+                                    focusedBorderColor = AjiriwaColors.Primary,
+                                    focusedTextColor = AjiriwaColors.TextPrimary,
+                                    unfocusedTextColor = AjiriwaColors.TextPrimary
                                 )
                             )
                         }
                     }
                     
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+                    HorizontalDivider(color = AjiriwaColors.TextPrimary.copy(alpha = 0.1f))
                     
                     if (sessionsList.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("No sessions found in this date range", color = Color.Gray, fontSize = 14.sp)
+                            Text("No sessions found in this date range", color = AjiriwaColors.TextSecondary, fontSize = 14.sp)
                         }
                     } else {
                         LazyColumn(
@@ -3325,7 +3326,7 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 Card(
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)),
+                                    colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -3334,13 +3335,13 @@ class MainActivity : ComponentActivity() {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(game, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                            Text("$dur mins • $mode", color = Color.LightGray, fontSize = 12.sp)
-                                            Text(dateStr, color = Color.Gray, fontSize = 10.sp)
+                                            Text(game, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            Text("$dur mins • $mode", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                                            Text(dateStr, color = AjiriwaColors.TextSecondary, fontSize = 10.sp)
                                         }
                                         Text(
                                             text = "KES ${amt.toInt()}",
-                                            color = Color(0xFF00E676),
+                                            color = AjiriwaColors.Primary,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 16.sp
                                         )
@@ -3359,17 +3360,17 @@ class MainActivity : ComponentActivity() {
                             Button(
                                 onClick = { if (currentPage > 1) currentPage-- },
                                 enabled = currentPage > 1,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF161E2F))
+                                colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Surface)
                             ) {
-                                Text("Prev", color = Color.White)
+                                Text("Prev", color = AjiriwaColors.TextPrimary)
                             }
-                            Text("Page $currentPage of $maxPages ($totalSessionsCount total)", color = Color.Gray, fontSize = 12.sp)
+                            Text("Page $currentPage of $maxPages ($totalSessionsCount total)", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                             Button(
                                 onClick = { if (currentPage < maxPages) currentPage++ },
                                 enabled = currentPage < maxPages,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF161E2F))
+                                colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Surface)
                             ) {
-                                Text("Next", color = Color.White)
+                                Text("Next", color = AjiriwaColors.TextPrimary)
                             }
                         }
                     }
@@ -3378,9 +3379,9 @@ class MainActivity : ComponentActivity() {
             confirmButton = {
                 Button(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))
+                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
                 ) {
-                    Text("Close", color = Color.Black)
+                    Text("Close", color = AjiriwaColors.OnPrimary)
                 }
             }
         )
@@ -3409,7 +3410,7 @@ class MainActivity : ComponentActivity() {
 
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = Color(0xFF0F172A),
+            containerColor = AjiriwaColors.SurfaceAlt,
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
             title = {
                 Row(
@@ -3419,13 +3420,13 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Text(
                         text = "Queue: ${device.optString("name")}",
-                        color = Color.White,
+                        color = AjiriwaColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp
                     )
                     Text(
                         text = device.optString("console_type", "PS5"),
-                        color = Color(0xFF38BDF8),
+                        color = AjiriwaColors.Primary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -3440,7 +3441,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // 0. Configure TV Card
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)),
+                        colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -3450,7 +3451,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text(
                                 "Configure TV",
-                                color = Color(0xFF38BDF8),
+                                color = AjiriwaColors.Primary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -3465,21 +3466,21 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(
                                     value = deviceNameInput,
                                     onValueChange = { deviceNameInput = it },
-                                    label = { Text("TV Name", color = Color.Gray, fontSize = 11.sp) },
+                                    label = { Text("TV Name", color = AjiriwaColors.TextSecondary, fontSize = 11.sp) },
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = Color(0xFF00E676),
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White
+                                        focusedBorderColor = AjiriwaColors.Primary,
+                                        focusedTextColor = AjiriwaColors.TextPrimary,
+                                        unfocusedTextColor = AjiriwaColors.TextPrimary
                                     )
                                 )
                                 Button(
                                     onClick = { onRenameDevice(deviceNameInput.trim()) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                                     modifier = Modifier.height(56.dp)
                                 ) {
-                                    Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
+                                    Text("Save", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold)
                                 }
                             }
                             
@@ -3490,13 +3491,13 @@ class MainActivity : ComponentActivity() {
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF818CF8)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Relink Screen (Scan QR)", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("Relink Screen (Scan QR)", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                     // 1. Add Player Form
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)),
+                        colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -3506,7 +3507,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text(
                                 "Add Player to Waitlist",
-                                color = Color(0xFF38BDF8),
+                                color = AjiriwaColors.Primary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -3514,31 +3515,31 @@ class MainActivity : ComponentActivity() {
                             OutlinedTextField(
                                 value = newPlayerName,
                                 onValueChange = { newPlayerName = it },
-                                label = { Text("Player Name", color = Color.Gray, fontSize = 11.sp) },
+                                label = { Text("Player Name", color = AjiriwaColors.TextSecondary, fontSize = 11.sp) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color(0xFF00E676),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
+                                    focusedBorderColor = AjiriwaColors.Primary,
+                                    focusedTextColor = AjiriwaColors.TextPrimary,
+                                    unfocusedTextColor = AjiriwaColors.TextPrimary
                                 )
                             )
 
                             OutlinedTextField(
                                 value = newPlayerPhone,
                                 onValueChange = { newPlayerPhone = it },
-                                label = { Text("Phone (ticket & WiFi code by SMS)", color = Color.Gray, fontSize = 11.sp) },
+                                label = { Text("Phone (ticket & WiFi code by SMS)", color = AjiriwaColors.TextSecondary, fontSize = 11.sp) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color(0xFF00E676),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
+                                    focusedBorderColor = AjiriwaColors.Primary,
+                                    focusedTextColor = AjiriwaColors.TextPrimary,
+                                    unfocusedTextColor = AjiriwaColors.TextPrimary
                                 )
                             )
 
-                            Text("Select Game", color = Color.Gray, fontSize = 11.sp)
+                            Text("Select Game", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -3549,8 +3550,8 @@ class MainActivity : ComponentActivity() {
                                     Button(
                                         onClick = { selectedGame = gName },
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (isSelected) Color(0xFF00E676) else Color(0xFF0B0F19),
-                                            contentColor = if (isSelected) Color.Black else Color.White
+                                            containerColor = if (isSelected) AjiriwaColors.Primary else AjiriwaColors.Canvas,
+                                            contentColor = if (isSelected) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary
                                         ),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         shape = RoundedCornerShape(8.dp)
@@ -3563,21 +3564,21 @@ class MainActivity : ComponentActivity() {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                 Switch(checked = giveWifi, onCheckedChange = { giveWifi = it })
                                 Spacer(Modifier.width(8.dp))
-                                Text("Free WiFi while waiting", color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                Text("Free WiFi while waiting", color = AjiriwaColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                 OutlinedTextField(
                                     value = wifiMinutes,
                                     onValueChange = { v -> wifiMinutes = v.filter { it.isDigit() }.take(3) },
                                     enabled = giveWifi,
-                                    placeholder = { Text("auto", color = Color.Gray, fontSize = 11.sp) },
-                                    label = { Text("min", color = Color.Gray, fontSize = 10.sp) },
+                                    placeholder = { Text("auto", color = AjiriwaColors.TextSecondary, fontSize = 11.sp) },
+                                    label = { Text("min", color = AjiriwaColors.TextSecondary, fontSize = 10.sp) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier.width(84.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = AjiriwaColors.TextPrimary, unfocusedTextColor = AjiriwaColors.TextPrimary)
                                 )
                             }
                             if (giveWifi && newPlayerPhone.isBlank()) {
-                                Text("Add a phone number to SMS the WiFi code.", color = Color(0xFFFFB74D), fontSize = 10.sp)
+                                Text("Add a phone number to SMS the WiFi code.", color = AjiriwaColors.Warning, fontSize = 10.sp)
                             }
 
                             Spacer(modifier = Modifier.height(4.dp))
@@ -3590,11 +3591,11 @@ class MainActivity : ComponentActivity() {
                                         newPlayerPhone = ""
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                                colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = newPlayerName.trim().isNotEmpty() && selectedGame.isNotEmpty()
                             ) {
-                                Text("Enqueue Player", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text("Enqueue Player", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
                     }
@@ -3602,7 +3603,7 @@ class MainActivity : ComponentActivity() {
                     // 2. Queue Tickets List
                     Text(
                         text = "Current Queue",
-                        color = Color(0xFF38BDF8),
+                        color = AjiriwaColors.Primary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -3614,7 +3615,7 @@ class MainActivity : ComponentActivity() {
                                 .weight(1f),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(color = Color(0xFF00E676))
+                            CircularProgressIndicator(color = AjiriwaColors.Primary)
                         }
                     } else if (queueTickets.isEmpty()) {
                         Box(
@@ -3623,7 +3624,7 @@ class MainActivity : ComponentActivity() {
                                 .weight(1f),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("No players in queue", color = Color.Gray, fontSize = 12.sp)
+                            Text("No players in queue", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                         }
                     } else {
                         LazyColumn(
@@ -3638,7 +3639,7 @@ class MainActivity : ComponentActivity() {
                                 val isCalled = status == "CALLED"
                                 
                                 Card(
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)),
+                                    colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface),
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
@@ -3655,21 +3656,21 @@ class MainActivity : ComponentActivity() {
                                                 Box(
                                                     modifier = Modifier
                                                         .background(
-                                                            if (isCalled) Color(0xFF38BDF8) else Color(0xFF475569),
+                                                            if (isCalled) AjiriwaColors.Primary else AjiriwaColors.Border,
                                                             RoundedCornerShape(4.dp)
                                                         )
                                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                                 ) {
                                                     Text(
                                                         text = String.format(Locale.US, "#%03d", ticket.optInt("ticket_number")),
-                                                        color = Color.White,
+                                                        color = AjiriwaColors.TextPrimary,
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                 }
                                                 Text(
                                                     text = ticket.optString("player_name", "Unknown"),
-                                                    color = Color.White,
+                                                    color = AjiriwaColors.TextPrimary,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 14.sp
                                                 )
@@ -3677,7 +3678,7 @@ class MainActivity : ComponentActivity() {
 
                                             Text(
                                                 text = status,
-                                                color = if (isCalled) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                                color = if (isCalled) AjiriwaColors.Primary else AjiriwaColors.TextSecondary,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -3685,7 +3686,7 @@ class MainActivity : ComponentActivity() {
 
                                         Text(
                                             text = "Game: ${ticket.optString("game_name")}",
-                                            color = Color.Gray,
+                                            color = AjiriwaColors.TextSecondary,
                                             fontSize = 11.sp,
                                             modifier = Modifier.padding(top = 4.dp)
                                         )
@@ -3699,29 +3700,29 @@ class MainActivity : ComponentActivity() {
                                             if (isWaiting) {
                                                 Button(
                                                     onClick = { onCallNext(ticket.optString("id")) },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF38BDF8)),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                                                     modifier = Modifier.weight(1f).height(32.dp),
                                                     contentPadding = PaddingValues(0.dp)
                                                 ) {
-                                                    Text("CALL NEXT", color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                    Text("CALL NEXT", color = AjiriwaColors.OnPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                             if (isWaiting || isCalled) {
                                                 Button(
                                                     onClick = { onServe(ticket) },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                                                     modifier = Modifier.weight(1f).height(32.dp),
                                                     contentPadding = PaddingValues(0.dp)
                                                 ) {
-                                                    Text("SERVE", color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                    Text("SERVE", color = AjiriwaColors.OnPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                                 }
                                                 Button(
                                                     onClick = { onSkip(ticket.optString("id")) },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB74D)),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Warning),
                                                     modifier = Modifier.weight(1f).height(32.dp),
                                                     contentPadding = PaddingValues(0.dp)
                                                 ) {
-                                                    Text("SKIP", color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                    Text("SKIP", color = AjiriwaColors.OnPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                                 }
                                                 Button(
                                                     onClick = { onCancel(ticket.optString("id")) },
@@ -3729,7 +3730,7 @@ class MainActivity : ComponentActivity() {
                                                     modifier = Modifier.weight(1f).height(32.dp),
                                                     contentPadding = PaddingValues(0.dp)
                                                 ) {
-                                                    Text("CANCEL", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                    Text("CANCEL", color = AjiriwaColors.TextPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                         }
@@ -3743,9 +3744,9 @@ class MainActivity : ComponentActivity() {
             confirmButton = {
                 Button(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF161E2F))
+                    colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Surface)
                 ) {
-                    Text("Close", color = Color.White)
+                    Text("Close", color = AjiriwaColors.TextPrimary)
                 }
             }
         )
@@ -3762,18 +3763,18 @@ class MainActivity : ComponentActivity() {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("Orders & Session Receipts", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Orders & Session Receipts", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
 
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)),
+                colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Session #LOG-81203", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("KES 200", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("Session #LOG-81203", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("KES 200", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
-                    Text("Game: FIFA 25 • PS5 Station 1 • 60 Mins", color = Color.LightGray, fontSize = 12.sp)
+                    Text("Game: FIFA 25 • PS5 Station 1 • 60 Mins", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                     Button(
                         onClick = {
                             val dummyLog = JSONObject().apply {
@@ -3784,10 +3785,10 @@ class MainActivity : ComponentActivity() {
                             }
                             selectedLogForShare = dummyLog
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text("Share Receipt", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Share Receipt", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -3819,19 +3820,19 @@ class MainActivity : ComponentActivity() {
 
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = Color(0xFF0F172A),
-            title = { Text("Receipt Sharing options", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = AjiriwaColors.SurfaceAlt,
+            title = { Text("Receipt Sharing options", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Game: $game • Amount: KES ${amt.toInt()}", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Public Link: $publicLink", color = Color.LightGray, fontSize = 11.sp)
+                    Text("Game: $game • Amount: KES ${amt.toInt()}", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Public Link: $publicLink", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
 
                     OutlinedTextField(
                         value = customerPhone,
                         onValueChange = { customerPhone = it },
-                        label = { Text("Customer Phone Number (+254...)", color = Color.Gray) },
+                        label = { Text("Customer Phone Number (+254...)", color = AjiriwaColors.TextSecondary) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF00E676), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AjiriwaColors.Primary, focusedTextColor = AjiriwaColors.TextPrimary, unfocusedTextColor = AjiriwaColors.TextPrimary)
                     )
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3859,10 +3860,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                 })
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Send SMS", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Send SMS", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
 
                         Button(
@@ -3877,14 +3878,14 @@ class MainActivity : ComponentActivity() {
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("WhatsApp", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("WhatsApp", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF161E2F))) {
-                    Text("Close", color = Color.White)
+                Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Surface)) {
+                    Text("Close", color = AjiriwaColors.TextPrimary)
                 }
             }
         )
@@ -3910,14 +3911,14 @@ class MainActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("WiFi Billing & MikroTik Hotspot", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("Powered by CVPAP Hotspot Bridge & M-Pesa", color = Color.Gray, fontSize = 12.sp)
+                    Text("WiFi Billing & MikroTik Hotspot", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Powered by CVPAP Hotspot Bridge & M-Pesa", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                 }
                 Surface(
-                    color = Color(0xFF00E676).copy(alpha = 0.15f),
+                    color = AjiriwaColors.Primary.copy(alpha = 0.15f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Gateway Online", color = Color(0xFF00E676), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Text("Gateway Online", color = AjiriwaColors.Primary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             }
 
@@ -3931,12 +3932,12 @@ class MainActivity : ComponentActivity() {
                     Button(
                         onClick = { wifiSubTab = mode },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isSel) Color(0xFF00E676) else Color(0xFF161E2F)
+                            containerColor = if (isSel) AjiriwaColors.Primary else AjiriwaColors.Surface
                         ),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(0.dp)
                     ) {
-                        Text(mode, color = if (isSel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(mode, color = if (isSel) AjiriwaColors.OnPrimary else AjiriwaColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -3945,35 +3946,35 @@ class MainActivity : ComponentActivity() {
                 "OVERVIEW" -> {
                     // KPI Grid
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)), modifier = Modifier.weight(1f)) {
+                        Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), modifier = Modifier.weight(1f)) {
                             Column(modifier = Modifier.padding(12.dp)) {
-                                Text("Sales Today", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Text("KES 3,450", color = Color(0xFF00E676), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Sales Today", color = AjiriwaColors.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("KES 3,450", color = AjiriwaColors.Primary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
-                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)), modifier = Modifier.weight(1f)) {
+                        Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), modifier = Modifier.weight(1f)) {
                             Column(modifier = Modifier.padding(12.dp)) {
-                                Text("Active Users", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Text("18 Connected", color = Color(0xFF60A5FA), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Active Users", color = AjiriwaColors.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("18 Connected", color = AjiriwaColors.Primary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
 
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)), modifier = Modifier.fillMaxWidth()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("MikroTik Gateway Status", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("• Router Name: Main-Arcade-Hotspot-01 (192.168.88.1)", color = Color.LightGray, fontSize = 12.sp)
-                            Text("• M-Pesa STK Push: Ready (Paybill #408123)", color = Color.LightGray, fontSize = 12.sp)
-                            Text("• Active WiFi Packages: 4 Active Tiers", color = Color.LightGray, fontSize = 12.sp)
+                            Text("MikroTik Gateway Status", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("• Router Name: Main-Arcade-Hotspot-01 (192.168.88.1)", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                            Text("• M-Pesa STK Push: Ready (Paybill #408123)", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                            Text("• Active WiFi Packages: 4 Active Tiers", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                         }
                     }
                 }
 
                 "PACKAGES" -> {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Hotspot Rate Packages", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Button(onClick = { showAddPackageDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))) {
-                            Text("+ Add Package", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Hotspot Rate Packages", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Button(onClick = { showAddPackageDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)) {
+                            Text("+ Add Package", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -3986,17 +3987,17 @@ class MainActivity : ComponentActivity() {
                                 Triple("7 Days Weekly Pass", "7 Days • 15 Mbps Speed", "KES 450")
                             )
                         ) { pkg ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)), modifier = Modifier.fillMaxWidth()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
-                                        Text(pkg.first, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                        Text(pkg.second, color = Color.Gray, fontSize = 11.sp)
+                                        Text(pkg.first, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(pkg.second, color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                                     }
-                                    Text(pkg.third, color = Color(0xFF00E676), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                    Text(pkg.third, color = AjiriwaColors.Primary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                                 }
                             }
                         }
@@ -4004,7 +4005,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 "SESSIONS" -> {
-                    Text("Active Hotspot Sessions", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Active Hotspot Sessions", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(
                             listOf(
@@ -4012,21 +4013,21 @@ class MainActivity : ComponentActivity() {
                                 Pair("D8:50:E6:99:41:00", "IP: 192.168.88.115 • Uptime: 1h 12m • 5 MB/s")
                             )
                         ) { session ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)), modifier = Modifier.fillMaxWidth()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
-                                        Text(session.first, color = Color(0xFF60A5FA), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        Text(session.second, color = Color.Gray, fontSize = 11.sp)
+                                        Text(session.first, color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(session.second, color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                                     }
                                     Button(
                                         onClick = { Toast.makeText(context, "Session Disconnected", Toast.LENGTH_SHORT).show() },
                                         colors = ButtonDefaults.buttonColors(containerColor = Color.Red.copy(alpha = 0.8f))
                                     ) {
-                                        Text("Disconnect", color = Color.White, fontSize = 10.sp)
+                                        Text("Disconnect", color = AjiriwaColors.TextPrimary, fontSize = 10.sp)
                                     }
                                 }
                             }
@@ -4036,9 +4037,9 @@ class MainActivity : ComponentActivity() {
 
                 "VOUCHERS" -> {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Hotspot Voucher Codes", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Button(onClick = { showVoucherModal = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))) {
-                            Text("+ Generate Vouchers", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Hotspot Voucher Codes", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Button(onClick = { showVoucherModal = true }, colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)) {
+                            Text("+ Generate Vouchers", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -4049,15 +4050,15 @@ class MainActivity : ComponentActivity() {
                                 Pair("VOUCHER-9120-B", "3 Hours Pass • Active")
                             )
                         ) { voucher ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)), modifier = Modifier.fillMaxWidth()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
-                                        Text(voucher.first, color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                        Text(voucher.second, color = Color.Gray, fontSize = 11.sp)
+                                        Text(voucher.first, color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(voucher.second, color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Button(
@@ -4076,10 +4077,10 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 )
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
+                                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
-                                            Text("🖨️ Print", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text("🖨️ Print", color = AjiriwaColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                         Button(
                                             onClick = {
@@ -4091,7 +4092,7 @@ class MainActivity : ComponentActivity() {
                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
-                                            Text("WhatsApp", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text("WhatsApp", color = AjiriwaColors.OnPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
 
@@ -4105,29 +4106,29 @@ class MainActivity : ComponentActivity() {
             if (showAddPackageDialog) {
                 AlertDialog(
                     onDismissRequest = { showAddPackageDialog = false },
-                    containerColor = Color(0xFF0F172A),
-                    title = { Text("Create WiFi Hotspot Package", color = Color.White, fontWeight = FontWeight.Bold) },
+                    containerColor = AjiriwaColors.SurfaceAlt,
+                    title = { Text("Create WiFi Hotspot Package", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold) },
                     text = {
                         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedTextField(
                                 value = "",
                                 onValueChange = {},
-                                label = { Text("Package Name (e.g. 1 Hour Unlimited)", color = Color.Gray) },
+                                label = { Text("Package Name (e.g. 1 Hour Unlimited)", color = AjiriwaColors.TextSecondary) },
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF00E676), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AjiriwaColors.Primary, focusedTextColor = AjiriwaColors.TextPrimary, unfocusedTextColor = AjiriwaColors.TextPrimary)
                             )
                             OutlinedTextField(
                                 value = "",
                                 onValueChange = {},
-                                label = { Text("Price in KES", color = Color.Gray) },
+                                label = { Text("Price in KES", color = AjiriwaColors.TextSecondary) },
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF00E676), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AjiriwaColors.Primary, focusedTextColor = AjiriwaColors.TextPrimary, unfocusedTextColor = AjiriwaColors.TextPrimary)
                             )
                         }
                     },
                     confirmButton = {
-                        Button(onClick = { showAddPackageDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))) {
-                            Text("Save Package", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Button(onClick = { showAddPackageDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)) {
+                            Text("Save Package", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 )
@@ -4136,17 +4137,17 @@ class MainActivity : ComponentActivity() {
             if (showVoucherModal) {
                 AlertDialog(
                     onDismissRequest = { showVoucherModal = false },
-                    containerColor = Color(0xFF0F172A),
-                    title = { Text("Generate WiFi Voucher Batch", color = Color.White, fontWeight = FontWeight.Bold) },
+                    containerColor = AjiriwaColors.SurfaceAlt,
+                    title = { Text("Generate WiFi Voucher Batch", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold) },
                     text = {
                         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Vouchers can be printed or sent directly to customers via SMS.", color = Color.Gray, fontSize = 12.sp)
+                            Text("Vouchers can be printed or sent directly to customers via SMS.", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
                             OutlinedTextField(
                                 value = "10",
                                 onValueChange = {},
-                                label = { Text("Number of Voucher Codes", color = Color.Gray) },
+                                label = { Text("Number of Voucher Codes", color = AjiriwaColors.TextSecondary) },
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF00E676), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AjiriwaColors.Primary, focusedTextColor = AjiriwaColors.TextPrimary, unfocusedTextColor = AjiriwaColors.TextPrimary)
                             )
                         }
                     },
@@ -4156,9 +4157,9 @@ class MainActivity : ComponentActivity() {
                                 showVoucherModal = false
                                 Toast.makeText(context, "10 Vouchers Generated!", Toast.LENGTH_SHORT).show()
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
                         ) {
-                            Text("Generate Batch", color = Color.Black, fontWeight = FontWeight.Bold)
+                            Text("Generate Batch", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 )

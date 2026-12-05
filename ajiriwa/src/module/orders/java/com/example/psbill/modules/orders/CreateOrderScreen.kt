@@ -256,7 +256,7 @@ fun CreateOrderScreen(
                                     ) {
                                         Column {
                                             Text(nameOf(selectedCustomer!!), fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                            Text(numberOf(selectedCustomer!!), fontSize = 12.sp, color = Color.Gray)
+                                            Text(numberOf(selectedCustomer!!), fontSize = 12.sp, color = AjiriwaColors.TextSecondary)
                                         }
                                         Button(
                                             onClick = { selectedCustomer = null },
@@ -318,7 +318,7 @@ fun CreateOrderScreen(
                                                 Spacer(modifier = Modifier.width(10.dp))
                                                 Column {
                                                     Text(nameOf(cust), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                                    Text(numberOf(cust), fontSize = 11.sp, color = Color.Gray)
+                                                    Text(numberOf(cust), fontSize = 11.sp, color = AjiriwaColors.TextSecondary)
                                                 }
                                             }
                                         }
@@ -370,7 +370,7 @@ fun CreateOrderScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                            Text("KES ${"%.2f".format(price)}", fontSize = 12.sp, color = Color.Gray)
+                                            Text("KES ${"%.2f".format(price)}", fontSize = 12.sp, color = AjiriwaColors.TextSecondary)
                                         }
 
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -404,7 +404,7 @@ fun CreateOrderScreen(
                                             }
                                         }
                                     }
-                                    HorizontalDivider(color = Color.LightGray.copy(alpha = 0.2f))
+                                    HorizontalDivider(color = AjiriwaColors.TextSecondary.copy(alpha = 0.2f))
                                 }
                             }
 
@@ -429,7 +429,7 @@ fun CreateOrderScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
                                         onClick = { currentStep = 0 },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
+                                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.TextSecondary),
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("⬅️ Back") }
                                     Button(
@@ -442,7 +442,7 @@ fun CreateOrderScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = { currentStep = 0 },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
+                                        colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.TextSecondary),
                                         modifier = Modifier.weight(1f)
                                     ) { Text("⬅️ Back") }
 
@@ -473,7 +473,7 @@ fun CreateOrderScreen(
 
                             Button(
                                 onClick = { captureGpsLocation() },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
+                                colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Secondary),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -482,7 +482,7 @@ fun CreateOrderScreen(
                             }
 
                             if (capturedLat != null && capturedLng != null) {
-                                Text("✅ Pin Set: ${capturedLat?.toString()?.take(7)}, ${capturedLng?.toString()?.take(7)}", color = Color(0xFF00897B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("✅ Pin Set: ${capturedLat?.toString()?.take(7)}, ${capturedLng?.toString()?.take(7)}", color = AjiriwaColors.Secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
 
                             HorizontalDivider()
@@ -574,7 +574,7 @@ fun CreateOrderScreen(
                                 enabled = !isSubmitting
                             ) {
                                 if (isSubmitting) {
-                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                                    CircularProgressIndicator(color = AjiriwaColors.TextPrimary, modifier = Modifier.size(24.dp))
                                 } else {
                                     Text("Submit Order (KES ${"%.2f".format(totalAmount)})", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -697,7 +697,7 @@ private fun StepChip(label: String, active: Boolean, done: Boolean, modifier: Mo
         Text(
             label,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+            color = if (active) AjiriwaColors.TextPrimary else MaterialTheme.colorScheme.onSurface,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold
         )

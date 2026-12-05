@@ -1,5 +1,6 @@
 package com.example.psbill.ui
 
+import com.example.psbill.ui.theme.AjiriwaColors
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -84,18 +85,18 @@ fun AutomaticFeaturesCard(server: String, partnerId: String, headers: () -> Head
         }
     }
 
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF161E2F)), shape = RoundedCornerShape(12.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), shape = RoundedCornerShape(12.dp)) {
         Column(modifier = Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Automatic features", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("Automatic features", color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text("On by default; each starts only when the system is sure. Automatic = wait until sure, On = now, Off = never.",
-                color = Color.LightGray, fontSize = 12.sp)
+                color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
             error?.let { Text(it, color = Color(0xFFFF5252), fontSize = 12.sp) }
             items.forEach { f ->
                 val shown = if (f.mode == "auto" && "auto" !in f.modes) "on" else f.mode
-                val stateColor = when (f.state) { "active" -> Color(0xFF00E676); "waiting" -> Color(0xFFFFC107); else -> Color.Gray }
+                val stateColor = when (f.state) { "active" -> AjiriwaColors.Primary; "waiting" -> AjiriwaColors.Warning; else -> AjiriwaColors.TextSecondary }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(f.label + if (!f.ownerSet) "  (default)" else "", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text("Sends: ${f.sends}", color = Color.Gray, fontSize = 11.sp)
+                    Text(f.label + if (!f.ownerSet) "  (default)" else "", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("Sends: ${f.sends}", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                     Text(f.line, color = stateColor, fontSize = 12.sp)
                     if (owner) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

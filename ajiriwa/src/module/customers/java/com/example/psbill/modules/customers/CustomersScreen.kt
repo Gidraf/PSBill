@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.LocationOn
@@ -83,7 +84,7 @@ private val PROFILE_KEYS = listOf("first_name", "last_name", "nickname", "house_
  * server through the contact sync. SMS greet by the real first name, else "Customer".
  */
 @Composable
-fun CustomersScreen(server: String, headers: () -> Headers, partnerId: String, modifier: Modifier = Modifier) {
+fun CustomersScreen(server: String, headers: () -> Headers, partnerId: String, modifier: Modifier = Modifier, ctx: com.example.psbill.core.ModuleContext? = null) {
     val context = LocalContext.current
     val client = remember { com.example.psbill.core.ActivityLog.client }
     val base = remember(server) { "https://" + server.trim().removePrefix("https://").removePrefix("http://").trimEnd('/') }
@@ -93,6 +94,7 @@ fun CustomersScreen(server: String, headers: () -> Headers, partnerId: String, m
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
+    var viewing by remember { mutableStateOf<JSONObject?>(null) }
     var creating by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var pending by remember { mutableIntStateOf(CustomerOutbox.pending(context)) }
@@ -136,6 +138,12 @@ fun CustomersScreen(server: String, headers: () -> Headers, partnerId: String, m
         load(query)
     }
 
+    val seen = viewing
+    if (seen != null && editing == null && ctx != null) {
+        androidx.activity.compose.BackHandler { viewing = null }
+        CustomerDetail(ctx, seen, onEdit = { editing = seen }, onBack = { viewing = null })
+        return
+    }
     val current = editing
     if (current != null || creating) {
         CustomerEditor(
@@ -147,7 +155,7 @@ fun CustomersScreen(server: String, headers: () -> Headers, partnerId: String, m
             onClose = { saved ->
                 editing = null; creating = false
                 pending = CustomerOutbox.pending(context)
-                if (saved) reloadKey++
+                if (saved) { reloadKey++; viewing = null }
             },
         )
         return
@@ -195,7 +203,7 @@ fun CustomersScreen(server: String, headers: () -> Headers, partnerId: String, m
                 if (query.isBlank()) "Tap Add, or sync the phone's contacts." else "Try a different search.",
             )
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(items, key = { it.optString("id") }) { c -> CustomerRow(c) { editing = c } }
+                items(items, key = { it.optString("id") }) { c -> CustomerRow(c) { if (ctx != null) viewing = c else editing = c } }
             }
         }
     }
@@ -211,30 +219,21 @@ private fun CustomerRow(c: JSONObject, onClick: () -> Unit) {
     val name = titleOf(c)
     val phone = c.str("phone_display").ifBlank { c.str("phone") }
     val house = listOf(c.str("house_name"), c.str("house_number")).filter { it.isNotBlank() }.joinToString(", ")
-    GlassCard(
-        modifier = Modifier.clickable(onClick = onClick),
-        borderColor = AjiriwaColors.Border,
-        backgroundColor = AjiriwaColors.Surface.copy(alpha = 0.7f),
-    ) {
+    com.example.psbill.ui.components.AppCard(onClick = onClick, padding = 12.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(42.dp).clip(CircleShape).background(AjiriwaColors.SurfaceAlt)
-                    .border(2.dp, AjiriwaColors.Primary.copy(alpha = 0.5f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { Text(name.take(1).uppercase(), color = AjiriwaColors.Primary, fontWeight = FontWeight.Bold) }
+            com.example.psbill.ui.components.Avatar(name, size = 46.dp,
+                color = AjiriwaColors.Series[(c.str("id").hashCode() and 0x7fffffff) % AjiriwaColors.Series.size])
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (phone.isNotBlank()) Text(phone, color = AjiriwaColors.TextSecondary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                val extra = listOfNotNull(
-                    c.str("nickname").ifBlank { null }?.let { "\"$it\"" },
-                    house.ifBlank { null },
-                    c.str("location_text").ifBlank { null },
-                ).joinToString(" - ")
-                if (extra.isNotBlank()) Text(extra, color = AjiriwaColors.TextMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(name, color = AjiriwaColors.TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val extra = listOfNotNull(phone.ifBlank { null }, c.str("nickname").ifBlank { null }?.let { "\"$it\"" }, house.ifBlank { null })
+                    .joinToString(" · ")
+                if (extra.isNotBlank()) Text(extra, color = AjiriwaColors.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                c.str("location_text").ifBlank { null }?.let {
+                    Text(it, color = AjiriwaColors.TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            PillChip("Hi ${c.str("sms_name").ifBlank { "Customer" }}", AjiriwaColors.Secondary, showDot = false)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = AjiriwaColors.TextMuted)
         }
     }
 }

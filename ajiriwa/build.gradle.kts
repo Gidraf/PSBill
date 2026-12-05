@@ -178,11 +178,9 @@ dependencies {
     // shared UI (shell, board, kit, meters) uses the extended icons in every build, not only with properties
     implementation("androidx.compose.material:material-icons-extended")
     
-    // Properties module: photos + OpenStreetMap map/route
-    if ("properties" in enabledModules) {
-        implementation("io.coil-kt:coil-compose:2.7.0")
-        implementation("org.osmdroid:osmdroid-android:6.1.20")
-    }
+    // photos (customer page, WhatsApp, business photos) + OpenStreetMap (routes, houses) in every build
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

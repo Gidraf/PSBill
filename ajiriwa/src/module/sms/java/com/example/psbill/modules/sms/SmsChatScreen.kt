@@ -155,10 +155,10 @@ fun SmsChatScreen(
                     val durText = if (duration > 60) "${duration / 60}m ${duration % 60}s" else if (duration > 0) "${duration}s" else ""
 
                     val (icon, label, color) = when (callType) {
-                        "INCOMING" -> Triple("📥 📞", "Incoming Call${if (durText.isNotBlank()) " ($durText)" else ""}", Color(0xFF00C853))
-                        "OUTGOING" -> Triple("📤 📞", "Outgoing Call${if (durText.isNotBlank()) " ($durText)" else ""}", Color(0xFF29B6F6))
-                        "MISSED" -> Triple("❌ 📞", "Missed Call", Color(0xFFEF5350))
-                        "REJECTED" -> Triple("🚫 📞", "Rejected Call", Color(0xFFFF9800))
+                        "INCOMING" -> Triple("📥 📞", "Incoming Call${if (durText.isNotBlank()) " ($durText)" else ""}", AjiriwaColors.Success)
+                        "OUTGOING" -> Triple("📤 📞", "Outgoing Call${if (durText.isNotBlank()) " ($durText)" else ""}", AjiriwaColors.Primary)
+                        "MISSED" -> Triple("❌ 📞", "Missed Call", AjiriwaColors.Danger)
+                        "REJECTED" -> Triple("🚫 📞", "Rejected Call", AjiriwaColors.Warning)
                         else -> Triple("📞", "Call Log${if (durText.isNotBlank()) " ($durText)" else ""}", AjiriwaColors.Primary)
                     }
 
@@ -176,7 +176,7 @@ fun SmsChatScreen(
                                 Text(icon, fontSize = 12.sp)
                                 Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 if (dateStr.isNotBlank()) {
-                                    Text("• $dateStr", color = Color.Gray, fontSize = 10.sp)
+                                    Text("• $dateStr", color = AjiriwaColors.TextSecondary, fontSize = 10.sp)
                                 }
                             }
                         }
@@ -188,20 +188,20 @@ fun SmsChatScreen(
                         horizontalAlignment = if (isOutbound) Alignment.End else Alignment.Start
                     ) {
                         Surface(
-                            color = if (isOutbound) AjiriwaColors.Primary.copy(alpha = 0.2f) else Color(0xFF1E2638),
+                            color = if (isOutbound) AjiriwaColors.Primary.copy(alpha = 0.2f) else AjiriwaColors.SurfaceHigh,
                             shape = if (isOutbound) RoundedCornerShape(12.dp, 12.dp, 0.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 0.dp),
                             modifier = Modifier.widthIn(max = 300.dp)
                         ) {
                             Column(Modifier.padding(12.dp)) {
                                 if (isMpesa) {
                                     Surface(
-                                        color = Color(0xFF00C853).copy(alpha = 0.2f),
+                                        color = AjiriwaColors.Success.copy(alpha = 0.2f),
                                         shape = RoundedCornerShape(4.dp),
                                         modifier = Modifier.padding(bottom = 4.dp)
                                     ) {
                                         Text(
                                             "M-PESA ${if (mpesaAmt > 0) "KSh %.0f".format(mpesaAmt) else ""}".trim(),
-                                            color = Color(0xFF00C853),
+                                            color = AjiriwaColors.Success,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -213,7 +213,7 @@ fun SmsChatScreen(
                         }
                         Text(
                             dateStr,
-                            color = Color.Gray,
+                            color = AjiriwaColors.TextSecondary,
                             fontSize = 10.sp,
                             modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp)
                         )
@@ -257,8 +257,8 @@ fun SmsChatScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
                         modifier = Modifier.padding(bottom = 4.dp)
                     ) {
-                        if (sending) CircularProgressIndicator(Modifier.size(16.dp), color = Color.Black, strokeWidth = 2.dp)
-                        else Text("Send", color = Color.Black, fontWeight = FontWeight.Bold)
+                        if (sending) CircularProgressIndicator(Modifier.size(16.dp), color = AjiriwaColors.OnPrimary, strokeWidth = 2.dp)
+                        else Text("Send", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
             }
