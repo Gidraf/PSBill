@@ -36,6 +36,7 @@ abstract class ModuleScreens(private val frame: String) {
         snap("15-tanks")
         tap("Activity"); snap("16-tanks-activity")
         tap("Report"); snap("17-tanks-report")
+        tap("Tally"); snap("17b-tanks-tally")
     }
 
     @Test fun stockAttendant() = rule.shoot("18-tanks-attendant") { StockFeature.Content(ctx(owner = false)) }

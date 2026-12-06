@@ -60,6 +60,7 @@ object StockFeature : FeatureModule() {
         suspend fun call(req: Request.Builder): JSONObject = withContext(Dispatchers.IO) {
             http.newCall(req.headers(ctx.headers()).build()).execute().use { r ->
                 val body = JSONObject(r.body?.string().orEmpty().ifBlank { "{}" })
+                if (r.code == 409 && body.optString("code") == "CONFIRM_NEEDED") throw ConfirmNeeded(body)
                 if (!r.isSuccessful) throw IOException(body.optString("error").ifBlank {
                     body.optJSONArray("errors")?.optJSONObject(0)?.optString("error").orEmpty()
                 }.ifBlank { if (r.code == 403) "Only the business owner can do this." else "Request failed (${r.code})" })
@@ -78,6 +79,8 @@ object StockFeature : FeatureModule() {
             return call(Request.Builder().url("$base/reports/flow?from=${fmt.format(cal.time)}&to=$to"))
         }
         /** Today's meter reading + cash count (server daily_check.py); a reading saved here unlocks the app too. */
+        suspend fun tally(days: Int = 60) = call(Request.Builder().url("$base/tally?days=$days"))
+        suspend fun tallyFix(dryRun: Boolean) = post("/tally/fix", JSONObject().put("dry_run", dryRun))
         suspend fun daily() = call(Request.Builder().url("$base/daily-check"))
         suspend fun meter(itemId: String, reading: String) = post("/daily-check", JSONObject().put("readings", JSONArray().put(
             JSONObject().put("item_id", itemId).put("reading", reading).put("client_ref", "app:${UUID.randomUUID()}"))))
@@ -118,7 +121,7 @@ object StockFeature : FeatureModule() {
 
         Column(Modifier.fillMaxSize()) {
             TabRow(selectedTabIndex = tab, containerColor = AjiriwaColors.Canvas, contentColor = AjiriwaColors.Primary) {
-                (if (ctx.isAttendant) listOf("Tanks", "Activity") else listOf("Tanks", "Activity", "Report")).forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+                (if (ctx.isAttendant) listOf("Tanks", "Activity") else listOf("Tanks", "Activity", "Report", "Tally")).forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
             }
             error?.let { Text(it, color = AjiriwaColors.Danger, modifier = Modifier.padding(16.dp)) }
             when (tab) {
@@ -148,6 +151,7 @@ object StockFeature : FeatureModule() {
                 }
                 1 -> Activity(api, reload, canReverse = !ctx.isAttendant) { reload++ }
                 2 -> Report(api, reload)
+                3 -> Tally(api, reload) { reload++ }
             }
         }
 
@@ -469,6 +473,18 @@ object StockFeature : FeatureModule() {
     private fun ActionDialog(api: Api, item: JSONObject, action: String, onDone: () -> Unit, onDismiss: () -> Unit) {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
+        var confirm by remember { mutableStateOf<ConfirmAsk?>(null) }   // the last edit, to resend with confirm: true
+        var asked by remember { mutableStateOf<ConfirmNeeded?>(null) }
+        asked?.let { c ->
+            ConfirmDialog(c, onCancel = { asked = null }) {
+                asked = null
+                scope.launch {
+                    runCatching { confirm!!.send(true) }
+                        .onSuccess { r -> savedNote(r)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }; onDone() }
+                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                }
+            }
+        }
         val unit = item.optString("unit")
         fun v(k: String) = item.optDouble(k).takeIf { !it.isNaN() }?.let { fmt(it).replace(",", "") } ?: ""
         var amount by remember { mutableStateOf(if (action == "EDIT") v("storage_qty") else "") }
@@ -586,27 +602,27 @@ object StockFeature : FeatureModule() {
                                 "METER" -> api.meter(id, amount).let { r ->   // through the daily check, so it unlocks the app too
                                     r.optJSONArray("results")?.optJSONObject(0)?.let { JSONObject().put("message", it.optString("message")) } ?: r
                                 }
-                                "EDIT" -> api.put("/items/$id/levels", JSONObject().apply {
+                                "EDIT" -> JSONObject().apply {
                                     amount.toDoubleOrNull()?.let { put("storage", it) }; amount2.toDoubleOrNull()?.let { put("ready", it) }
                                     put("storage_capacity", cap1.toDoubleOrNull() ?: JSONObject.NULL); put("ready_capacity", cap2.toDoubleOrNull() ?: JSONObject.NULL)
                                     put("note", note)
-                                })
+                                }.let { b -> confirm = ConfirmAsk { yes -> api.put("/items/$id/levels", b.apply { if (yes) put("confirm", true) }) }; confirm!!.send(false) }
                                 "RECYCLE" -> api.post("/items/$id/recycle", JSONObject().apply {
                                     put("reading", amount.toDouble()); amount2.toDoubleOrNull()?.let { put("litres", it) }
                                     put("note", note); put("client_ref", "app:${UUID.randomUUID()}")
                                 })
-                                "STOCK_TAKE" -> api.post("/items/$id/stock-take", JSONObject().apply {
+                                "STOCK_TAKE" -> JSONObject().apply {
                                     amount.toDoubleOrNull()?.let { put("storage", it) }; amount2.toDoubleOrNull()?.let { put("ready", it) }; put("note", note)
-                                })
+                                }.let { b -> confirm = ConfirmAsk { yes -> api.post("/items/$id/stock-take", b.apply { if (yes) put("confirm", true) }) }; confirm!!.send(false) }
                                 else -> api.post("/items/$id/movements", JSONObject().apply {
                                     put("type", action); put("quantity", amount.toDouble()); put("bucket", bucket); put("reason", reason)
                                     put("note", note); put("client_ref", "app:${UUID.randomUUID()}")
                                 })
                             }
                         }.onSuccess { r ->
-                            r.optString("message").takeIf { it.isNotBlank() && it != "null" }?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                            savedNote(r)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                             onDone()
-                        }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                        }.onFailure { e -> if (e is ConfirmNeeded) asked = e else Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
                         saving = false
                     }
                 }) { Text(if (saving) "Saving…" else "Save") }
@@ -620,6 +636,17 @@ object StockFeature : FeatureModule() {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+        var reverseAsk by remember { mutableStateOf<Pair<String, ConfirmNeeded>?>(null) }
+        reverseAsk?.let { (id, c) ->
+            ConfirmDialog(c, onCancel = { reverseAsk = null }) {
+                reverseAsk = null
+                scope.launch {
+                    runCatching { api.post("/movements/$id/void", JSONObject().put("confirm", true)) }
+                        .onSuccess { r -> savedNote(r)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }; onChanged() }
+                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                }
+            }
+        }
         LaunchedEffect(reload) {
             rows = runCatching { api.movements().optJSONArray("items") ?: JSONArray() }.getOrElse { JSONArray() }.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         }
@@ -636,8 +663,10 @@ object StockFeature : FeatureModule() {
                     }
                     if (canReverse && !voided && m.optString("type") != "VOID") TextButton(onClick = {
                         scope.launch {
-                            runCatching { api.post("/movements/${m.getString("id")}/void", JSONObject()) }
-                                .onSuccess { onChanged() }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                            val id = m.getString("id")
+                            runCatching { api.post("/movements/$id/void", JSONObject()) }
+                                .onSuccess { r -> savedNote(r)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }; onChanged() }
+                                .onFailure { e -> if (e is ConfirmNeeded) reverseAsk = id to e else Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
                         }
                     }) { Text("Reverse", color = AjiriwaColors.Danger, fontSize = 12.sp) }
                 }
@@ -684,6 +713,138 @@ object StockFeature : FeatureModule() {
                     Text("Now: ${fmt(c.optDouble("storage"))} + ${fmt(c.optDouble("ready"))} $u", color = AjiriwaColors.Primary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
+        }
+    }
+
+    /**
+     * Tally (owner): tank levels vs the stock records over 60 days (GET .../tally): how often a tank went below zero,
+     * readings lower than the one before, saved levels off the records, plain-word problems per item.
+     * "Correct levels" first lists the changes (tally/fix dry_run), then makes them after the owner confirms.
+     */
+    @Composable
+    private fun Tally(api: Api, reload: Int, onFixed: () -> Unit) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var days by remember { mutableIntStateOf(60) }
+        var data by remember { mutableStateOf<JSONObject?>(null) }
+        var error by remember { mutableStateOf<String?>(null) }
+        var plan by remember { mutableStateOf<List<JSONObject>?>(null) }
+        var busy by remember { mutableStateOf(false) }
+        var again by remember { mutableIntStateOf(0) }
+        LaunchedEffect(days, reload, again) {
+            runCatching { api.tally(days) }.onSuccess { data = it; error = null }.onFailure { error = it.message }
+        }
+        fun pct(v: Double) = if (v.isNaN()) "0%" else "${fmt(v)}%"
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(7 to "7 days", 30 to "30 days", 60 to "60 days").forEach { (d, l) -> FilterChip(selected = days == d, onClick = { days = d }, label = { Text(l) }) }
+                }
+            }
+            error?.let { e -> item { Text(e, color = AjiriwaColors.Danger) } }
+            val d = data ?: run { if (error == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }; return@LazyColumn }
+            val sm = d.optJSONObject("summary") ?: JSONObject()
+            item {
+                val ok = sm.optBoolean("ok")
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (ok) AjiriwaColors.Success.copy(alpha = 0.10f) else AjiriwaColors.Warning.copy(alpha = 0.10f)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (ok) "Levels match the records" else "Levels need a look", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary)
+                    Text("${pct(sm.optDouble("negative_pct"))} of values were below zero (${sm.optInt("negative")} of ${sm.optInt("checked")} checked)",
+                        fontSize = 13.sp, color = AjiriwaColors.TextSecondary)
+                    Text("${sm.optInt("readings_went_back")} meter readings went back · ${sm.optInt("negative_now")} tanks below zero now · ${sm.optInt("drift")} off the records",
+                        fontSize = 13.sp, color = AjiriwaColors.TextSecondary)
+                    Button(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            runCatching { api.tallyFix(dryRun = true) }
+                                .onSuccess { r -> plan = r.optJSONArray("changes").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) } } }
+                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                            busy = false
+                        }
+                    }, modifier = Modifier.padding(top = 6.dp)) { Text(if (busy) "Checking…" else "Correct levels") }
+                }
+            }
+            val items = d.optJSONArray("items").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) } }
+            items(items, key = { it.optString("item_id") }) { it0 ->
+                val u = it0.optString("unit", "L")
+                val lv = it0.optJSONObject("levels") ?: JSONObject()
+                val mv = it0.optJSONObject("movements") ?: JSONObject()
+                val rd = it0.optJSONObject("readings") ?: JSONObject()
+                val pr = it0.optJSONObject("periods") ?: JSONObject()
+                val dy = it0.optJSONObject("days") ?: JSONObject()
+                val negNow = (lv.optJSONArray("negative_now")?.length() ?: 0) > 0 || lv.optBoolean("negative_now")
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AjiriwaColors.Surface)
+                    .border(1.dp, if (negNow) AjiriwaColors.Danger else AjiriwaColors.Border, RoundedCornerShape(12.dp)).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(it0.optString("name"), fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary)
+                    @Composable fun line(k: String, v: String, warn: Boolean = false) = Row(Modifier.fillMaxWidth()) {
+                        Text(k, fontSize = 12.sp, color = AjiriwaColors.TextMuted, modifier = Modifier.weight(1f))
+                        Text(v, fontSize = 12.sp, color = if (warn) AjiriwaColors.Danger else AjiriwaColors.TextPrimary, fontWeight = if (warn) FontWeight.Bold else FontWeight.Normal)
+                    }
+                    fun capPct(k: String) = lv.optDouble(k).takeIf { !it.isNaN() }?.let { " (${fmt(it)}% full)" } ?: ""
+                    line("Storage now", "${fmt(lv.optDouble("storage"))} $u${capPct("storage_pct")}", lv.optDouble("storage") < 0)
+                    line("Ready now", "${fmt(lv.optDouble("ready"))} $u${capPct("ready_pct")}", lv.optDouble("ready") < 0)
+                    if (lv.optBoolean("has_drift")) {
+                        val dr = lv.optJSONObject("drift")
+                        line("Records say", "${fmt(lv.optDouble("ledger_storage"))} + ${fmt(lv.optDouble("ledger_ready"))} $u (off by ${fmt(dr?.optDouble("storage") ?: 0.0)} / ${fmt(dr?.optDouble("ready") ?: 0.0)})", true)
+                    }
+                    line("Below zero", "${mv.optInt("negative")} of ${mv.optInt("count")} movements (${pct(mv.optDouble("negative_pct"))})" +
+                        (mv.optDouble("deepest").takeIf { !it.isNaN() }?.let { " · deepest ${fmt(it)} $u" } ?: ""), mv.optInt("negative") > 0)
+                    mv.optJSONObject("went_negative_by")?.let { w ->
+                        val why = w.keys().asSequence().map { k -> "${typeLabel(k)} x${w.optInt(k)}" }.joinToString(", ")
+                        if (why.isNotBlank()) line("Pushed below zero by", why)
+                    }
+                    line("Readings went back", "${rd.optInt("went_back")} of ${rd.optInt("count")} (${pct(rd.optDouble("went_back_pct"))})", rd.optInt("went_back") > 0)
+                    line("Periods sold more than the meter", "${pr.optInt("negative_unaccounted")} of ${pr.optInt("count")} (${pct(pr.optDouble("negative_unaccounted_pct"))})", pr.optInt("negative_unaccounted") > 0)
+                    val negDays = dy.optJSONArray("negative_sold_days")?.length() ?: dy.optInt("negative_sold_days")
+                    line("Days with less than zero sold", "$negDays of ${dy.optInt("count")}", negDays > 0)
+                    rd.optJSONArray("went_back_rows")?.let { a ->
+                        (0 until minOf(a.length(), 3)).forEach { i -> a.optJSONObject(i)?.let { r ->
+                            Text("Reading ${fmt(r.optDouble("reading"))} after ${fmt(r.optDouble("previous"))} · ${r.optString("at").take(16).replace('T', ' ')}",
+                                fontSize = 11.sp, color = AjiriwaColors.TextMuted)
+                        } }
+                    }
+                    it0.optJSONArray("problems")?.let { a -> (0 until a.length()).forEach { i ->
+                        Text("• " + a.optString(i), fontSize = 12.sp, color = AjiriwaColors.Warning)
+                    } }
+                }
+            }
+        }
+        plan?.let { changes ->
+            AlertDialog(
+                onDismissRequest = { plan = null },
+                containerColor = AjiriwaColors.Surface,
+                title = { Text("Correct levels", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (changes.isEmpty()) Text("Nothing to correct: every level matches the records.", color = AjiriwaColors.TextSecondary)
+                        else {
+                            Text("These saved levels will change (meter readings are never changed):", fontSize = 13.sp, color = AjiriwaColors.TextSecondary)
+                            changes.forEach { c ->
+                                val why = if (c.optString("action") == "NEGATIVE_RESET") "below zero, set to 0 - count it" else "back to the records"
+                                Text("${c.optString("item")} · ${c.optString("bucket")}: ${fmt(c.optDouble("from"))} → ${fmt(c.optDouble("to"))} ($why)",
+                                    fontSize = 13.sp, color = AjiriwaColors.TextPrimary)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (changes.isNotEmpty()) TextButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            runCatching { api.tallyFix(dryRun = false) }
+                                .onSuccess { r ->
+                                    Toast.makeText(context, "${r.optJSONArray("changes")?.length() ?: 0} levels corrected", Toast.LENGTH_LONG).show()
+                                    plan = null; again++; onFixed()
+                                }
+                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                            busy = false
+                        }
+                    }) { Text("Correct ${changes.size}", fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = { TextButton(onClick = { plan = null }) { Text(if (changes.isEmpty()) "Close" else "Cancel") } },
+            )
         }
     }
 }
