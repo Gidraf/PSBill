@@ -12,6 +12,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -719,6 +721,14 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     // ── Main UI ───────────────────────────────────────────────────────────────
     val alertBadgeCount = alertItems.size
     val rootPadding = if (isCompact) 10.dp else 16.dp
+    // Owner 2026-12-06: while scrolling through the orders only the list shows; Cash sale, Create order, the filters
+    // and search come back at the top and at the end of the list.
+    val listState = rememberLazyListState()
+    val chromeHidden by remember {
+        derivedStateOf {
+            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 150) && listState.canScrollForward
+        }
+    }
     Box(modifier.fillMaxSize()) {
     Column(modifier.fillMaxSize().padding(rootPadding)) {
         if (isCompact) {
@@ -740,6 +750,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = AjiriwaColors.PrimaryAccent)
                 }
             }
+            AnimatedVisibility(visible = !chromeHidden) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { showCashSale = true },
@@ -753,6 +764,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                 ) { Text("Create order", fontSize = 12.sp, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold) }
+            }
             }
         } else {
             Row(
@@ -793,6 +805,8 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                 }
             }
         }
+        AnimatedVisibility(visible = !chromeHidden) {
+        Column {
         Spacer(Modifier.height(if (isCompact) 6.dp else 10.dp))
 
         if (isCompact) {
@@ -856,6 +870,8 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                 }
             }
         }
+        }
+        }
 
         Spacer(Modifier.height(8.dp))
 
@@ -869,6 +885,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
             else -> {
                 LazyColumn(
                     Modifier.weight(1f),
+                    state = listState,
                     contentPadding = PaddingValues(horizontal = if (isCompact) 4.dp else 12.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                 ) {

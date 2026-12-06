@@ -82,6 +82,8 @@ object StockFeature : FeatureModule() {
         suspend fun tally(days: Int = 60) = call(Request.Builder().url("$base/tally?days=$days"))
         suspend fun tallyFix(dryRun: Boolean) = post("/tally/fix", JSONObject().put("dry_run", dryRun))
         suspend fun daily() = call(Request.Builder().url("$base/daily-check"))
+        /** Bundles: how many the parts make now (server stock_bundles.levels). */
+        suspend fun bundles() = call(Request.Builder().url("$base/bundles"))
         suspend fun meter(itemId: String, reading: String) = post("/daily-check", JSONObject().put("readings", JSONArray().put(
             JSONObject().put("item_id", itemId).put("reading", reading).put("client_ref", "app:${UUID.randomUUID()}"))))
         private val board get() = "${ctx.baseUrl}/api/v1/water-board/${ctx.partnerId}"
@@ -106,6 +108,8 @@ object StockFeature : FeatureModule() {
         var action by remember { mutableStateOf<Pair<JSONObject, String>?>(null) }
         var units by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
         var unit by remember { mutableStateOf("") } // "" all, "-" not assigned
+        var bundles by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+        var restockBundle by remember { mutableStateOf<JSONObject?>(null) }
 
         LaunchedEffect(Unit) {
             runCatching { api.units() }.onSuccess { r ->
@@ -117,6 +121,9 @@ object StockFeature : FeatureModule() {
                 items = r.optJSONArray("items").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) } }
                 error = null
             }.onFailure { error = it.message }
+            runCatching { api.bundles() }.onSuccess { r ->
+                bundles = r.optJSONArray("bundles").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) } }
+            }
         }
 
         Column(Modifier.fillMaxSize()) {
@@ -148,6 +155,10 @@ object StockFeature : FeatureModule() {
                         Text("No stock items here yet — add them on the web dashboard (Inventory → Levels & flow).", color = AjiriwaColors.TextSecondary)
                     }
                     items(shown, key = { it.getString("id") }) { item -> LevelCard(item, ctx.isAttendant) { a -> action = item to a } }
+                    if (bundles.isNotEmpty()) item(key = "bundles_title") {
+                        Text("Bundles", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    items(bundles, key = { "bundle_" + it.optString("id") }) { b -> BundleCard(b) { restockBundle = b } }
                 }
                 1 -> Activity(api, reload, canReverse = !ctx.isAttendant) { reload++ }
                 2 -> Report(api, reload)
@@ -155,10 +166,97 @@ object StockFeature : FeatureModule() {
             }
         }
 
+        restockBundle?.let { b ->
+            BundleRestockDialog(api, b, onDone = { restockBundle = null; reload++ }, onDismiss = { restockBundle = null })
+        }
         action?.let { (item, a) ->
             if (a == "RESTOCK_ONE") RestockOneDialog(api, item, items, onDone = { action = null; reload++ }, onDismiss = { action = null })
             else ActionDialog(api, item, a, onDone = { action = null; reload++ }, onDismiss = { action = null })
         }
+    }
+
+    /** A bundle (refill + bottle + seal) has no stock of its own: how many the parts make now and which runs out first. */
+    @Composable
+    private fun BundleCard(b: JSONObject, onRestock: () -> Unit) {
+        val parts = b.optJSONArray("parts") ?: JSONArray()
+        val make = if (b.isNull("can_make")) null else b.optInt("can_make")
+        val counted = (0 until parts.length()).any { parts.getJSONObject(it).optBoolean("counted") }
+        Card(colors = CardDefaults.cardColors(containerColor = AjiriwaColors.Surface), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(b.optString("name"), fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary)
+                        Text("Bundle - stock comes from its parts", fontSize = 11.sp, color = AjiriwaColors.TextMuted)
+                    }
+                    Text(if (make == null) "No links" else "Can make $make", fontWeight = FontWeight.Bold,
+                        color = if (make != null && make <= 5) AjiriwaColors.Warning else AjiriwaColors.Success)
+                }
+                if (make != null && b.optString("limited_by").isNotBlank() && b.optString("limited_by") != "null")
+                    Text("Runs out first: ${b.optString("limited_by")}", fontSize = 12.sp, color = AjiriwaColors.TextSecondary)
+                for (i in 0 until parts.length()) {
+                    val p = parts.getJSONObject(i)
+                    Row {
+                        Text("${bfmt(p.optDouble("per_bundle"))} ${p.optString("unit")} ${p.optString("item")}", fontSize = 12.sp,
+                            color = AjiriwaColors.TextSecondary, modifier = Modifier.weight(1f))
+                        Text("${bfmt(p.optDouble("level"))} · makes ${if (p.isNull("can_make")) "-" else p.optInt("can_make")}",
+                            fontSize = 12.sp, color = AjiriwaColors.TextSecondary)
+                    }
+                }
+                if (counted) TextButton(onClick = onRestock) { Text("Restock") }
+            }
+        }
+    }
+
+    private fun bfmt(v: Double): String = if (v.isNaN()) "-" else if (v % 1.0 == 0.0) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
+
+    /** Packed bundles that came in: adds the bundle's counted parts (bottles, caps, seals) - never tank water. */
+    @Composable
+    private fun BundleRestockDialog(api: Api, b: JSONObject, onDone: () -> Unit, onDismiss: () -> Unit) {
+        val scope = rememberCoroutineScope()
+        val context = LocalContext.current
+        var qty by remember { mutableStateOf("") }
+        var cost by remember { mutableStateOf("") }
+        var preview by remember { mutableStateOf<String?>(null) }
+        var saving by remember { mutableStateOf(false) }
+        val ref = remember { "app:bundle:${UUID.randomUUID()}" }
+        fun body(dry: Boolean) = JSONObject().put("dry_run", dry).put("client_ref", ref).put("lines", JSONArray().put(
+            JSONObject().put("product_id", b.optString("id")).put("quantity", qty.trim()).apply { if (cost.isNotBlank()) put("unit_cost", cost.trim()) }))
+        fun describe(r: JSONObject): String {
+            val t = r.optJSONArray("totals") ?: JSONArray()
+            val adds = (0 until t.length()).joinToString(", ") { val x = t.getJSONObject(it); "+${bfmt(x.optDouble("quantity"))} ${x.optString("unit")} ${x.optString("item")}" }
+            val skipped = (r.optJSONArray("skipped")?.length() ?: 0) > 0
+            return (if (adds.isBlank()) "Nothing to add." else "Adds $adds.") + (if (skipped) " Tank water is not added here - it comes in through the tank delivery." else "")
+        }
+        LaunchedEffect(qty, cost) {
+            preview = null
+            if ((qty.toDoubleOrNull() ?: 0.0) > 0) {
+                kotlinx.coroutines.delay(400)
+                preview = runCatching { describe(api.post("/restock-products", body(true))) }.getOrElse { it.message }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Restock ${b.optString("name")}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(qty, { qty = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Packed bundles that came in") }, singleLine = true)
+                    OutlinedTextField(cost, { cost = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Cost each (optional)") }, singleLine = true)
+                    preview?.let { Text(it, fontSize = 13.sp, color = AjiriwaColors.TextSecondary) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving && (qty.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+                    saving = true
+                    scope.launch {
+                        runCatching { api.post("/restock-products", body(false)) }
+                            .onSuccess { android.widget.Toast.makeText(context, describe(it), android.widget.Toast.LENGTH_LONG).show(); onDone() }
+                            .onFailure { android.widget.Toast.makeText(context, it.message ?: "Could not save", android.widget.Toast.LENGTH_LONG).show() }
+                        saving = false
+                    }
+                }) { Text(if (saving) "Saving..." else "Save") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        )
     }
 
     /**
