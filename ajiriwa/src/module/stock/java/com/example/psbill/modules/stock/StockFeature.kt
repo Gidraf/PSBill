@@ -110,6 +110,9 @@ object StockFeature : FeatureModule() {
         var unit by remember { mutableStateOf("") } // "" all, "-" not assigned
         var bundles by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
         var restockBundle by remember { mutableStateOf<JSONObject?>(null) }
+        var packBundle by remember { mutableStateOf<JSONObject?>(null) }
+        var restockAll by remember { mutableStateOf(false) }
+        val calls = remember(api) { StockCalls(get = { api.get(it) }, post = { path, body -> api.post(path, body) }) }
 
         LaunchedEffect(Unit) {
             runCatching { api.units() }.onSuccess { r ->
@@ -138,6 +141,9 @@ object StockFeature : FeatureModule() {
                         TodayMeterCard(api, reload) { id -> items.firstOrNull { it.optString("id") == id }?.let { action = it to "METER" } }
                     }
                     if (items.any { it.optString("kind") == "BULK" }) item(key = "filters") { FilterCard(api) }
+                    item(key = "restock_all") {
+                        OutlinedButton(onClick = { restockAll = true }, modifier = Modifier.fillMaxWidth()) { Text("Restock by product") }
+                    }
                     if (units.isNotEmpty()) item {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = unit == "", onClick = { unit = "" }, label = { Text("All") })
@@ -158,7 +164,7 @@ object StockFeature : FeatureModule() {
                     if (bundles.isNotEmpty()) item(key = "bundles_title") {
                         Text("Bundles", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary, modifier = Modifier.padding(top = 8.dp))
                     }
-                    items(bundles, key = { "bundle_" + it.optString("id") }) { b -> BundleCard(b) { restockBundle = b } }
+                    items(bundles, key = { "bundle_" + it.optString("id") }) { b -> BundleCard(b, onPack = { packBundle = b }) { restockBundle = b } }
                 }
                 1 -> Activity(api, reload, canReverse = !ctx.isAttendant) { reload++ }
                 2 -> Report(api, reload)
@@ -166,6 +172,10 @@ object StockFeature : FeatureModule() {
             }
         }
 
+        if (restockAll) RestockProductsDialog(calls, ctx.isAttendant, onDone = { restockAll = false; reload++ }, onDismiss = { restockAll = false })
+        packBundle?.let { b ->
+            PackBundleDialog(calls, b.optString("id"), b.optString("name"), onDone = { packBundle = null; reload++ }, onDismiss = { packBundle = null })
+        }
         restockBundle?.let { b ->
             BundleRestockDialog(api, b, onDone = { restockBundle = null; reload++ }, onDismiss = { restockBundle = null })
         }
@@ -177,7 +187,7 @@ object StockFeature : FeatureModule() {
 
     /** A bundle (refill + bottle + seal) has no stock of its own: how many the parts make now and which runs out first. */
     @Composable
-    private fun BundleCard(b: JSONObject, onRestock: () -> Unit) {
+    private fun BundleCard(b: JSONObject, onPack: () -> Unit, onRestock: () -> Unit) {
         val parts = b.optJSONArray("parts") ?: JSONArray()
         val make = if (b.isNull("can_make")) null else b.optInt("can_make")
         val counted = (0 until parts.length()).any { parts.getJSONObject(it).optBoolean("counted") }
@@ -202,7 +212,13 @@ object StockFeature : FeatureModule() {
                             fontSize = 12.sp, color = AjiriwaColors.TextSecondary)
                     }
                 }
-                if (counted) TextButton(onClick = onRestock) { Text("Restock") }
+                val packed = b.optDouble("packed", 0.0)
+                if (packed > 0) Text("Packed, ready to sell: ${bfmt(packed)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    color = AjiriwaColors.Success)
+                Row {
+                    if (make != null) TextButton(onClick = onPack) { Text("Pack") }
+                    if (counted) TextButton(onClick = onRestock) { Text("Restock parts") }
+                }
             }
         }
     }
