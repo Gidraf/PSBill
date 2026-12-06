@@ -23,10 +23,6 @@ import org.osmdroid.views.overlay.Polygon
 data class MapPin(val lat: Double, val lng: Double, val title: String, val color: Color, val subtitle: String? = null, val big: Boolean = false)
 
 /**
- * OSM tile servers answer 403 ("Access blocked") to a missing or generic user agent, and `load()` resets the agent
- * from saved prefs, so the agent is set AFTER loading: the app's own name + version + contact site.
- */
-/**
  * Map tiles: CARTO's free OpenStreetMap basemap (no key, app use allowed). OpenStreetMap's own volunteer servers
  * blocked the app with 403 "Access blocked" tiles (2026-12-06). A new source name = a fresh tile cache, so blocked
  * tiles saved on the phone are never shown again.
@@ -43,6 +39,10 @@ fun MapView.withAttribution(): MapView = apply {
     overlays.add(org.osmdroid.views.overlay.CopyrightOverlay(context).apply { setAlignBottom(true); setAlignRight(true) })
 }
 
+/**
+ * OSM tile servers answer 403 ("Access blocked") to a missing or generic user agent, and `load()` resets the agent
+ * from saved prefs, so the agent is set AFTER loading: the app's own name + version + contact site.
+ */
 fun initMaps(context: Context) {
     Configuration.getInstance().apply {
         load(context, context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
@@ -52,6 +52,10 @@ fun initMaps(context: Context) {
     }
 }
 
+/** One route on the map (a trip, an order's delivery): its line, colour, name and its numbered stops. */
+data class MapRoute(val id: String, val points: List<Pair<Double, Double>>, val color: Color, val label: String = "",
+                    val stops: List<MapPin> = emptyList())
+
 /**
  * OpenStreetMap with coloured pins and an optional walked path (no API key; pinch to zoom, tap a pin for its name).
  * Fits everything on screen; a single pin zooms to street level.
@@ -59,6 +63,17 @@ fun initMaps(context: Context) {
 @Composable
 fun PinsMap(pins: List<MapPin>, modifier: Modifier = Modifier, path: List<Pair<Double, Double>> = emptyList(), pathColor: Color = Color(0xFF2563EB),
             onPin: ((MapPin) -> Unit)? = null) {
+    RoutesMap(if (path.size > 1) listOf(MapRoute("path", path, pathColor)) else emptyList(), pins, modifier, onPin = onPin)
+}
+
+/**
+ * Several routes on one map with "focus one route": tap a route's line (or pass [focus] from a list row) and that route
+ * becomes thick and bright with its stops numbered 1, 2, 3 ..., every other route and pin fades right back, and the
+ * map zooms to it. Tap it again, or tap an empty part of the map, to show all again ([onFocus] gets null).
+ */
+@Composable
+fun RoutesMap(routes: List<MapRoute>, pins: List<MapPin>, modifier: Modifier = Modifier, focus: String? = null,
+              onFocus: ((String?) -> Unit)? = null, onPin: ((MapPin) -> Unit)? = null) {
     val context = LocalContext.current
     val map = remember {
         initMaps(context)
@@ -73,39 +88,81 @@ fun PinsMap(pins: List<MapPin>, modifier: Modifier = Modifier, path: List<Pair<D
         map.onResume()
         onDispose { map.onPause(); map.onDetach() }
     }
+    val chosen = routes.firstOrNull { it.id == focus }
     AndroidView(factory = { map }, modifier = modifier, update = { mv ->
-        mv.overlays.clear(); mv.withAttribution()
-        if (path.size > 1) mv.overlays.add(Polyline(mv).apply {
-            setPoints(path.map { GeoPoint(it.first, it.second) })
-            outlinePaint.color = pathColor.toArgb()
-            outlinePaint.strokeWidth = 10f
-            outlinePaint.strokeCap = Paint.Cap.ROUND
-        })
+        mv.overlays.clear()
+        // bottom layer: a tap on empty map clears the focus
+        if (onFocus != null) mv.overlays.add(org.osmdroid.views.overlay.MapEventsOverlay(object : org.osmdroid.events.MapEventsReceiver {
+            override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean { if (focus != null) { onFocus(null); return true }; return false }
+            override fun longPressHelper(p: GeoPoint?): Boolean = false
+        }))
+        mv.withAttribution()
+        // faded routes first, the chosen one last (on top)
+        for (r in routes.sortedBy { it.id == focus }) {
+            if (r.points.size < 2) continue
+            val dim = chosen != null && r.id != chosen.id
+            mv.overlays.add(Polyline(mv).apply {
+                setPoints(r.points.map { GeoPoint(it.first, it.second) })
+                outlinePaint.color = r.color.copy(alpha = if (dim) 0.18f else 1f).toArgb()
+                outlinePaint.strokeWidth = when { r.id == chosen?.id -> 18f; dim -> 6f; else -> 10f }
+                outlinePaint.strokeCap = Paint.Cap.ROUND
+                outlinePaint.strokeJoin = Paint.Join.ROUND
+                title = r.label
+                if (onFocus != null) setOnClickListener { _, _, _ -> onFocus(if (focus == r.id) null else r.id); true }
+            })
+        }
         for (p in pins) {
             // a coloured dot (circle polygon) reads better than the stock marker at shop zoom levels
+            val dim = chosen != null
             val r = if (p.big) 22.0 else 14.0
             mv.overlays.add(Polygon(mv).apply {
                 points = Polygon.pointsAsCircle(GeoPoint(p.lat, p.lng), r)
-                fillPaint.color = p.color.copy(alpha = 0.85f).toArgb()
-                outlinePaint.color = AColor.WHITE
+                fillPaint.color = p.color.copy(alpha = if (dim) 0.2f else 0.85f).toArgb()
+                outlinePaint.color = if (dim) AColor.argb(60, 255, 255, 255) else AColor.WHITE
                 outlinePaint.strokeWidth = 4f
                 title = p.title
                 snippet = p.subtitle
                 setOnClickListener { _, _, _ -> onPin?.invoke(p); showInfoWindow(); true }
             })
-            if (p.big) mv.overlays.add(Marker(mv).apply {
+            if (p.big && !dim) mv.overlays.add(Marker(mv).apply {
                 position = GeoPoint(p.lat, p.lng); title = p.title; snippet = p.subtitle
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
             })
         }
-        val pts = pins.map { GeoPoint(it.lat, it.lng) } + path.map { GeoPoint(it.first, it.second) }
+        chosen?.stops?.forEachIndexed { i, st ->
+            mv.overlays.add(Marker(mv).apply {
+                position = GeoPoint(st.lat, st.lng); title = "${i + 1}. ${st.title}"; snippet = st.subtitle
+                icon = numberedDot(mv.context, i + 1, chosen.color.toArgb())
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            })
+        }
+        val pts = if (chosen != null) chosen.points.map { GeoPoint(it.first, it.second) } + chosen.stops.map { GeoPoint(it.lat, it.lng) }
+                  else pins.map { GeoPoint(it.lat, it.lng) } + routes.flatMap { r -> r.points.map { GeoPoint(it.first, it.second) } }
         mv.post {
             when {
-                pts.size > 1 -> runCatching { mv.zoomToBoundingBox(BoundingBox.fromGeoPoints(pts).increaseByScale(1.4f), false) }
+                pts.size > 1 -> runCatching { mv.zoomToBoundingBox(BoundingBox.fromGeoPoints(pts).increaseByScale(1.4f), chosen != null) }
                 pts.size == 1 -> { mv.controller.setZoom(17.0); mv.controller.setCenter(pts[0]) }
                 else -> { mv.controller.setZoom(12.0); mv.controller.setCenter(GeoPoint(-1.2921, 36.8219)) }
             }
         }
         mv.invalidate()
     })
+}
+
+/** A filled circle with a white number: the stops of the chosen route, in the order they were visited. */
+private fun numberedDot(context: Context, n: Int, color: Int): android.graphics.drawable.Drawable {
+    val dp = context.resources.displayMetrics.density
+    val size = (26 * dp).toInt()
+    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = AColor.WHITE; style = Paint.Style.STROKE; strokeWidth = 2.5f * dp }
+    c.drawCircle(size / 2f, size / 2f, size / 2f - 2 * dp, fill)
+    c.drawCircle(size / 2f, size / 2f, size / 2f - 2 * dp, ring)
+    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = AColor.WHITE; textSize = (if (n > 9) 11 else 13) * dp; textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
+    c.drawText(n.toString(), size / 2f, size / 2f - (text.descent() + text.ascent()) / 2, text)
+    return android.graphics.drawable.BitmapDrawable(context.resources, bmp)
 }

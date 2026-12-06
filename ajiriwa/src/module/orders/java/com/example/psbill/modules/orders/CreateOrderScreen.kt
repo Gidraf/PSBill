@@ -369,6 +369,8 @@ fun CreateOrderScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        com.example.psbill.ui.components.ProductThumb(prod, 40.dp)
+                                        Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                             Text("KES ${"%.2f".format(price)}", fontSize = 12.sp, color = AjiriwaColors.TextSecondary)

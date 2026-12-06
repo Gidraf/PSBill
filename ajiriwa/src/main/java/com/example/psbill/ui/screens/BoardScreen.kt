@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -209,6 +210,8 @@ private fun MyDeliveriesTab(api: Api, date: String) {
 
 @Composable
 private fun RoutesTab(board: Resource) {
+    // "focus one route": the chosen trip (map line or trip card) is bright with numbered stops, the rest fade
+    var focus by rememberSaveable { mutableStateOf<String?>(null) }
     ResourceList(board) { b ->
         val r = b.obj("route")
         val map = b.obj("map")
@@ -222,13 +225,24 @@ private fun RoutesTab(board: Resource) {
         }
         val path = r?.optJSONArray("path")
         if ((path != null && path.length() > 1) || map.arr("pins").isNotEmpty())
-            item { AppCard { SectionHeader("The day on the map"); RoutePlot(path, map) } }
+            item { AppCard { SectionHeader("The day on the map", action = if (focus != null) "Show all" else null, onAction = { focus = null })
+                RoutePlot(path, map, focus) { focus = it } } }
         val tips = map.strings("tips")
         if (tips.isNotEmpty()) item { Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) { tips.forEach { Banner(it, tone = Tone.Info) } } }
         val trips = map.arr("trips")
         if (trips.isNotEmpty()) item { SectionHeader("Trips") }
         items(trips) { t ->
-            AppCard {
+            val id = "trip-${t.i("n")}"
+            val color = tripColor(t.i("n"))
+            AppCard(onClick = { focus = if (focus == id) null else id },
+                border = if (focus == id) color else AjiriwaColors.Border,
+                container = if (focus == id) color.copy(alpha = 0.08f) else AjiriwaColors.Surface) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).background(color, RoundedCornerShape(5.dp)))
+                    Spacer(Modifier.width(Space.sm))
+                    Text(if (focus == id) "Showing this trip · tap to show all" else "Tap to show only this trip",
+                        style = MaterialTheme.typography.labelSmall, color = AjiriwaColors.TextMuted)
+                }
                 Text("Trip ${t.i("n")} · ${Fmt.clock(t.s("left"))} – ${if (t.b("returned")) Fmt.clock(t.s("back")) else "out"}",
                     style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
                 Text("${Fmt.num(t.d("km"), 1)} km · ${t.i("customers")} customers · ${t.strings("stops").size} stops",
@@ -256,8 +270,21 @@ private fun RoutesTab(board: Resource) {
 
 /** The day on a real map (OpenStreetMap): the walked path, the shop, today's stops and the customers due. */
 @Composable
-private fun RoutePlot(path: org.json.JSONArray?, map: JSONObject?) {
+private fun RoutePlot(path: org.json.JSONArray?, map: JSONObject?, focus: String? = null, onFocus: (String?) -> Unit = {}) {
     val pts = if (path == null) emptyList() else (0 until path.length()).mapNotNull { path.optJSONArray(it)?.let { a -> a.optDouble(0) to a.optDouble(1) } }
+    // one line per trip (shop -> stops -> shop), each with its own colour and its stops in visiting order
+    val stopsByN = map.arr("stops").associateBy { it.i("n") }
+    val routes = map.arr("trips").mapNotNull { t ->
+        val line = t.optJSONArray("path")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONArray(it)?.let { p -> p.optDouble(0) to p.optDouble(1) } } }.orEmpty()
+        if (line.size < 2) return@mapNotNull null
+        val stops = (t.optJSONArray("stops")?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty()).mapNotNull { n ->
+            val st = stopsByN[n] ?: return@mapNotNull null
+            val la = st.d("lat") ?: st.obj("at").d("lat"); val ln = st.d("lng") ?: st.obj("at").d("lng")
+            if (la == null || ln == null) null else MapPin(la, ln, if (st.obj("at").b("shop")) "Shop" else st.obj("at").s("name").ifBlank { "Stop" },
+                tripColor(t.i("n")), "${Fmt.clock(st.s("arrived"))} · ${Fmt.num(st.d("minutes"))} min")
+        }
+        MapRoute("trip-${t.i("n")}", line, tripColor(t.i("n")), "Trip ${t.i("n")}", stops)
+    }.ifEmpty { if (pts.size > 1) listOf(MapRoute("day", pts, AjiriwaColors.Series[0], "The day")) else emptyList() }
     val dueC = AjiriwaColors.Warning; val stopC = AjiriwaColors.Series[2]; val shopC = AjiriwaColors.Success
     val pins = buildList {
         map.arr("pins").forEach { p ->
@@ -273,23 +300,28 @@ private fun RoutePlot(path: org.json.JSONArray?, map: JSONObject?) {
         map.obj("shop")?.let { sh -> sh.d("lat")?.let { la -> sh.d("lng")?.let { ln -> add(MapPin(la, ln, "Shop", shopC, big = true)) } } }
     }
     var full by remember { mutableStateOf(false) }
-    PinsMap(pins, Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(Radius.md)), pts, AjiriwaColors.Series[0])
+    RoutesMap(routes, pins, Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(Radius.md)), focus, onFocus)
     Row(Modifier.fillMaxWidth().padding(top = Space.sm), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            LegendDot(AjiriwaColors.Series[0], "Walked"); LegendDot(dueC, "Due"); LegendDot(AjiriwaColors.Primary, "Bought"); LegendDot(stopC, "Stops"); LegendDot(shopC, "Shop")
+            LegendDot(AjiriwaColors.Series[0], if (routes.size > 1) "Trips" else "Walked"); LegendDot(dueC, "Due"); LegendDot(AjiriwaColors.Primary, "Bought"); LegendDot(stopC, "Stops"); LegendDot(shopC, "Shop")
         }
         TextButton(onClick = { full = true }) { Text("Full map") }
     }
     if (full) androidx.compose.ui.window.Dialog(onDismissRequest = { full = false },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(AjiriwaColors.Canvas)) {
-            PinsMap(pins, Modifier.fillMaxSize(), pts, AjiriwaColors.Series[0])
+            RoutesMap(routes, pins, Modifier.fillMaxSize(), focus, onFocus)
+            if (focus != null) FilledTonalButton(onClick = { onFocus(null) }, modifier = Modifier.align(Alignment.TopStart).padding(Space.lg)) { Text("Show all") }
             FilledIconButton(onClick = { full = false }, modifier = Modifier.align(Alignment.TopEnd).padding(Space.lg)) {
                 Icon(Icons.Filled.Close, "Close map")
             }
         }
     }
 }
+
+/** Trip n's colour (the same on the map line and its card). */
+@Composable
+private fun tripColor(n: Int): Color = AjiriwaColors.Series[(n - 1).coerceAtLeast(0) % AjiriwaColors.Series.size]
 
 @Composable
 private fun SalesTab(ctx: ModuleContext, board: Resource) {
@@ -336,6 +368,7 @@ private fun WeekTab(api: Api) {
     val res = rememberResource(api, "/api/v1/water-board/${api.pid}/week")
     var openDay by remember { mutableStateOf<String?>(null) }
     ResourceList(res) { w ->
+        item(key = "weather") { WeatherWeekCard(w.arr("days")) }
         items(w.arr("days"), key = { it.s("date") }) { d ->
             AppCard(onClick = { openDay = if (openDay == d.s("date")) null else d.s("date") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

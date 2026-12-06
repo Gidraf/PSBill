@@ -18,6 +18,8 @@ abstract class ModuleScreens(private val frame: String) {
     @get:Rule val rule = createComposeRule()
     @Before fun setUp() { FRAME = frame; fakeServer() }
 
+    @Test fun catalogue() = rule.shoot("19-catalogue") { com.example.psbill.modules.catalogue.CatalogueFeature.Content(ctx()) }
+
     @Test fun dashboard() = rule.shoot("10-dashboard") { DashboardFeature.Content(ctx(water = false)) }
 
     @Test fun orders() = rule.shots({ OrdersFeature.Content(ctx()) }) {

@@ -440,6 +440,13 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         Text("📍 Open Map", color = AjiriwaColors.Primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
 
+                    // this order's delivery on the map (only its own movement), like the web's order tracking
+                    var tracking by remember(orderId) { mutableStateOf(false) }
+                    TextButton(onClick = { tracking = !tracking }, contentPadding = PaddingValues(0.dp)) {
+                        Text(if (tracking) "Hide delivery tracking" else "🛵 Track this delivery", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (tracking) OrderTrackingMap(base, headers, orderId, height = 220)
+
                     HorizontalDivider(color = AjiriwaColors.Surface.copy(alpha = 0.4f))
 
                     // Payment Method Selector

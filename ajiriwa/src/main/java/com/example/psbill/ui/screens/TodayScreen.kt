@@ -24,6 +24,7 @@ fun TodayScreen(ctx: ModuleContext) {
     val api = remember(ctx.server, ctx.partnerId) { Api(ctx) }
     val home = rememberResource(api, "/api/v1/water-board/${ctx.partnerId}/home")
     val trends = rememberResource(api, "/api/v1/water-board/${ctx.partnerId}/trends", home.data)
+    val week = rememberResource(api, "/api/v1/water-board/${ctx.partnerId}/week", home.data)
     ResourceList(home) { h ->
         val alerts = h.arr("alerts")
         if (alerts.isNotEmpty()) item(key = "alerts") {
@@ -36,6 +37,7 @@ fun TodayScreen(ctx: ModuleContext) {
                 }
             }
         }
+        week.data?.arr("days")?.takeIf { it.isNotEmpty() }?.let { days -> item(key = "weather") { WeatherWeekCard(days, onClick = { ctx.navigateTo("board") }) } }
         h.obj("sales")?.let { s -> item(key = "sales") { SalesHero(s) } }
         h.obj("buyers")?.let { b -> h.obj("deliveries").let { d -> item(key = "kpis") { BuyersDeliveries(ctx, b, d) } } }
         val tanks = h.arr("tanks")

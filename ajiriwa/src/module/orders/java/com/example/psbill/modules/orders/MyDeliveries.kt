@@ -1,6 +1,7 @@
 package com.example.psbill.modules.orders
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -119,6 +120,11 @@ fun MyDeliveries(ctx: ModuleContext) {
                     if (a == null) "" else (0 until a.length()).joinToString(", ") { i -> a.getJSONObject(i).let { "${it.opt("quantity") ?: 1} x ${it.optString("name")}" } }
                 }
                 if (what.isNotBlank()) Text(what, fontSize = 12.sp, color = AjiriwaColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                var mapOpen by remember(id) { mutableStateOf(false) }
+                TextButton(onClick = { mapOpen = !mapOpen }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (mapOpen) "Hide map" else "Track on the map", fontSize = 12.sp)
+                }
+                if (mapOpen) com.example.psbill.ui.screens.OrderTrackingMap(ctx.baseUrl, { ctx.headers() }, id, height = 220)
                 OnMyWayButton(
                     o.optString("on_my_way_at").takeIf { it.isNotBlank() && it != "null" }, id in busy,
                     onClick = {
@@ -142,8 +148,10 @@ fun MyDeliveries(ctx: ModuleContext) {
                 if (a == null) "" else (0 until a.length()).joinToString(", ") { i -> a.getJSONObject(i).let { "${it.opt("quantity") ?: 1} x ${it.optString("name")}" } }
             }
             val paid = o.optBoolean("paid")
+            var mapOpen by remember(o.optString("id")) { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AjiriwaColors.Surface).clickable { mapOpen = !mapOpen }) {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AjiriwaColors.Surface).padding(12.dp),
+                Modifier.fillMaxWidth().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(Modifier.weight(1f)) {
@@ -156,6 +164,10 @@ fun MyDeliveries(ctx: ModuleContext) {
                     Text(if (o.optBoolean("cash")) "Cash" else if (paid) "Paid" else "Not paid", fontSize = 12.sp,
                         color = if (paid) AjiriwaColors.Success else AjiriwaColors.Warning)
                 }
+            }
+            // tap a delivery: only its own route on the map
+            if (mapOpen) com.example.psbill.ui.screens.OrderTrackingMap(ctx.baseUrl, { ctx.headers() }, o.optString("id"),
+                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), height = 200)
             }
         }
     }

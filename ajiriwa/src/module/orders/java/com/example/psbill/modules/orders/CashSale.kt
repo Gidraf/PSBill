@@ -63,6 +63,8 @@ fun CashSaleDialog(base: String, headers: () -> Headers, onClose: () -> Unit, on
                     val id = p.optString("id")
                     val q = qty[id] ?: 0
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        com.example.psbill.ui.components.ProductThumb(p, 36.dp)
+                        Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
                             Text(p.optString("name"), color = AjiriwaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text("KSh ${"%.0f".format(p.optDouble("price", 0.0))}", color = AjiriwaColors.TextMuted, fontSize = 11.sp)

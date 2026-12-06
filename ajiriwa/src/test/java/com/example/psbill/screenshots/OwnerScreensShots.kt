@@ -2,6 +2,8 @@ package com.example.psbill.screenshots
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.example.psbill.ui.screens.*
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -21,10 +23,17 @@ abstract class OwnerScreens(private val frame: String) {
         snap("02-board-customers")
         tap("My deliveries"); snap("03-board-my-deliveries")
         tap("Routes"); snap("04-board-routes")
+        tap("Tap to show only this trip"); snap("04b-board-route-focused")
         tap("Sales"); snap("05-board-sales")
         tap("Week"); snap("06-board-week")
         tap("Calls"); snap("07-board-calls")
         tap("Predictions"); snap("08-board-predictions")
+    }
+
+    @Test fun orderTracking() = rule.shoot("12b-order-tracking") {
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(16.dp)) {
+            OrderTrackingMap("https://api.test", { okhttp3.Headers.headersOf() }, "o0", height = 320)
+        }
     }
 
     @Test fun meterReadings() = rule.shoot("09-meter-readings") { MeterReadingsScreen(ctx()) }
