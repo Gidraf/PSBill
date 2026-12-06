@@ -71,10 +71,11 @@ private data class Line(val productId: String, val name: String, val qty: Int, v
  * record payment (cash / M-Pesa code), reschedule delivery, cancel.
  */
 @Composable
-fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, onClose: () -> Unit, onChanged: () -> Unit) {
+fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, onClose: () -> Unit, onChanged: () -> Unit,
+                      startTab: Int = 0) {
     val context = LocalContext.current
     val orderId = order.optString("id")
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(startTab) }
     var detail by remember { mutableStateOf<JSONObject?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -103,9 +104,17 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp, containerColor = AjiriwaColors.Surface) {
-                    listOf("Items", "Payment", "Schedule", "Cancel").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 12.sp) }) }
+                    listOf("Items", "Payment", "Schedule", "Cancel", "Rider pay").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 12.sp) }) }
                 }
                 Text("Status: $status · KSh ${d.optString("amount")}", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                bundleSuppliesText(d.optJSONArray("item"))?.let {
+                    Text(it, color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+                }
+                riderPayOf(d)?.let { rp ->
+                    Text("Rider paid KSh ${"%.0f".format(rp.optDouble("amount", 0.0))}" +
+                        (rp.optString("rider_name").takeIf { it.isNotBlank() && it != "null" }?.let { " to $it" } ?: ""),
+                        color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                }
                 // the customer's rating of this order (link / SMS / WhatsApp reply), drawn only when there is one
                 com.example.psbill.ui.FeedbackRating(base, headers, d.optString("partner_id"), orderId = orderId)
                 if (editable && (d.optJSONArray("item")?.length() ?: 0) > 0) {
@@ -161,6 +170,13 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
                         }
                         if (!editable) Text("Only pending or processing orders can be cancelled.", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
                     }
+                    4 -> RiderPayForm(riderPayOf(d), busy, save = { body ->
+                        busy = true
+                        orderCall(base, headers(), "/api/v1/shop/orders/$orderId/rider-pay", "PUT", body) { ok, t, c -> done(ok, t, c, "Rider pay saved") }
+                    }, remove = {
+                        busy = true
+                        orderCall(base, headers(), "/api/v1/shop/orders/$orderId/rider-pay", "DELETE", null) { ok, t, c -> done(ok, t, c, "Rider pay removed") }
+                    })
                 }
             }
         },
@@ -278,4 +294,64 @@ private fun RescheduleForm(order: JSONObject, busy: Boolean, save: (String) -> U
         val sign = if (off < 0) "-" else "+"
         save(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(parsed) + "%s%02d:%02d".format(sign, Math.abs(off) / 60, Math.abs(off) % 60))
     }) { Text("Reschedule delivery") }
+}
+
+/** The order's rider pay (order_metadata.rider_pay, backend rider_pay.py), or null. */
+internal fun riderPayOf(order: JSONObject): JSONObject? =
+    (order.optJSONObject("order_metadata") ?: order.optJSONObject("metadata"))?.optJSONObject("rider_pay")
+
+/** "Given with the bundle: 2 pcs Seal, 1 pcs Cupcake" from the lines' bundle_supplies (no price, a cost), or null. */
+internal fun bundleSuppliesText(items: JSONArray?): String? {
+    if (items == null) return null
+    val seen = mutableSetOf<String>()
+    val sum = linkedMapOf<String, Triple<String, String, Double>>()
+    for (i in 0 until items.length()) {
+        val ln = items.optJSONObject(i) ?: continue
+        val sup = ln.optJSONArray("bundle_supplies") ?: continue
+        if (!seen.add(ln.optString("bundle_id") + "|" + ln.optString("bundle_line"))) continue
+        val bq = ln.optDouble("bundle_qty", 1.0).takeIf { !it.isNaN() } ?: 1.0
+        for (j in 0 until sup.length()) {
+            val x = sup.optJSONObject(j) ?: continue
+            val id = x.optString("item_id")
+            val prev = sum[id]
+            val q = (x.optDouble("quantity", 0.0).takeIf { !it.isNaN() } ?: 0.0) * bq
+            sum[id] = Triple(x.optString("name"), x.optString("unit", "pcs"), (prev?.third ?: 0.0) + q)
+        }
+    }
+    if (sum.isEmpty()) return null
+    return "Given with the bundle: " + sum.values.joinToString(", ") { "${"%.0f".format(it.third)} ${it.second} ${it.first}" }
+}
+
+/** Pay for delivery: amount, rider, cash or M-Pesa + code. Saved as one expense for the order; Remove voids it. */
+@Composable
+private fun RiderPayForm(current: JSONObject?, busy: Boolean, save: (JSONObject) -> Unit, remove: () -> Unit) {
+    fun s(k: String) = current?.optString(k)?.takeIf { it.isNotBlank() && it != "null" } ?: ""
+    var amount by remember(current) { mutableStateOf(current?.optDouble("amount")?.takeIf { !it.isNaN() }?.let { "%.0f".format(it) } ?: "") }
+    var name by remember(current) { mutableStateOf(s("rider_name")) }
+    var phone by remember(current) { mutableStateOf(s("rider_phone")) }
+    var method by remember(current) { mutableStateOf(s("method").ifBlank { "CASH" }) }
+    var code by remember(current) { mutableStateOf(s("ref")) }
+    Text("What the rider was paid for this delivery. It is saved as an expense for the order.",
+        color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+    OutlinedTextField(value = amount, onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } }, singleLine = true,
+        label = { Text("Amount (KSh)") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = name, onValueChange = { name = it.take(120) }, singleLine = true, label = { Text("Rider name") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = phone, onValueChange = { phone = it.take(20) }, singleLine = true, label = { Text("Rider phone") }, modifier = Modifier.fillMaxWidth())
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("CASH", "MPESA").forEach { m -> FilterChip(selected = method == m, onClick = { method = m }, label = { Text(if (m == "MPESA") "M-Pesa" else "Cash") }) }
+    }
+    if (method == "MPESA") OutlinedTextField(value = code, onValueChange = { code = it.uppercase().take(12) }, singleLine = true,
+        label = { Text("M-Pesa code (optional)") }, modifier = Modifier.fillMaxWidth())
+    val amt = amount.toDoubleOrNull()
+    Button(enabled = !busy && amt != null && amt > 0, modifier = Modifier.fillMaxWidth(), onClick = {
+        save(JSONObject().apply {
+            put("amount", amt); put("method", method)
+            if (name.isNotBlank()) put("rider_name", name.trim())
+            if (phone.isNotBlank()) put("rider_phone", phone.trim())
+            if (method == "MPESA" && code.isNotBlank()) put("ref", code.trim())
+        })
+    }) { Text(if (current == null) "Save rider pay" else "Update rider pay") }
+    if (current != null) OutlinedButton(enabled = !busy, onClick = remove, modifier = Modifier.fillMaxWidth()) {
+        Text("Remove rider pay", color = AjiriwaColors.Danger)
+    }
 }

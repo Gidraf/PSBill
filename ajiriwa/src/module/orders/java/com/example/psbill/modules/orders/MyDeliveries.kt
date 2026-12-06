@@ -99,6 +99,7 @@ fun MyDeliveries(ctx: ModuleContext) {
                     Stat("Worth", kes(d.optDouble("amount", 0.0)))
                     Stat("Cash", kes(d.optDouble("cash", 0.0)))
                     Stat("Not paid", kes(d.optDouble("unpaid", 0.0)), warn = d.optDouble("unpaid", 0.0) > 0)
+                    if (d.optDouble("rider_pay", 0.0) > 0) Stat("Rider pay", kes(d.optDouble("rider_pay", 0.0)))
                 }
             }
             if (open.isNotEmpty()) item {
@@ -149,6 +150,8 @@ fun MyDeliveries(ctx: ModuleContext) {
             }
             val paid = o.optBoolean("paid")
             var mapOpen by remember(o.optString("id")) { mutableStateOf(false) }
+            var riderOpen by remember(o.optString("id")) { mutableStateOf(false) }
+            val rider = o.optJSONObject("rider_pay")
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AjiriwaColors.Surface).clickable { mapOpen = !mapOpen }) {
             Row(
                 Modifier.fillMaxWidth().padding(12.dp),
@@ -165,6 +168,16 @@ fun MyDeliveries(ctx: ModuleContext) {
                         color = if (paid) AjiriwaColors.Success else AjiriwaColors.Warning)
                 }
             }
+            // pay for delivery: what the rider was paid (saved as an expense for the order)
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(rider?.let { "Rider paid " + kes(it.optDouble("amount", 0.0)) } ?: "No rider pay recorded",
+                    fontSize = 12.sp, color = AjiriwaColors.TextMuted, modifier = Modifier.weight(1f))
+                TextButton(onClick = { riderOpen = true }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (rider == null) "Record rider pay" else "Change", fontSize = 12.sp)
+                }
+            }
+            if (riderOpen) com.example.psbill.ui.screens.OrderManageDialog(ctx.baseUrl, { ctx.headers() }, o,
+                onClose = { riderOpen = false }, onChanged = { reload++ }, startTab = 4)
             // tap a delivery: only its own route on the map
             if (mapOpen) com.example.psbill.ui.screens.OrderTrackingMap(ctx.baseUrl, { ctx.headers() }, o.optString("id"),
                 Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), height = 200)

@@ -89,6 +89,10 @@ fun CatalogueScreen(server: String, headers: () -> Headers, modifier: Modifier =
 
     Column(modifier.fillMaxSize().padding(16.dp)) {
         SectionTitle("Products", "Pictures, prices and families of what you sell.")
+        var bundlesOpen by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { bundlesOpen = true }) { Text("Bundles & supplies") }
+        if (bundlesOpen) BundlesDialog("https://" + server.trim().removePrefix("https://").removePrefix("http://").trimEnd('/'),
+            headers, onClose = { bundlesOpen = false })
         Spacer(Modifier.height(12.dp))
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
