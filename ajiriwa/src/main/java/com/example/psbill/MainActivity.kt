@@ -1078,14 +1078,16 @@ class MainActivity : ComponentActivity() {
             val allowedModules = com.example.psbill.core.Permissions.allowedModules(permissionsJson)
             // Arcade agents (and admins) always get the arcade entry; everyone gets
             // SMS (mobile-only core) + the always-visible items, exactly like web.
-            val effectiveAllowed = if (arcadeAgent || isAdminUser) allowedModules + "kiosk" else allowedModules
+            val effectiveAllowed = (if (arcadeAgent || isAdminUser) allowedModules + "kiosk" else allowedModules) +
+                (if (isWaterShop) com.example.psbill.core.AppModules.waterModules else emptySet())
             val drawerItems = com.example.psbill.core.AppModules.partnerVisible(effectiveAllowed, canSendSms)
                 .filter { staffRole != "attendant" || it.key in com.example.psbill.core.AppModules.attendantKeys }
                 // web parity: Today + Day board only for water shops (where Today replaces the Dashboard), owner screens only for owners
                 .filter { it.key !in com.example.psbill.core.AppModules.waterOnlyKeys || isWaterShop }
                 .filter { !(isWaterShop && it.key == "overview") }
+                .filter { !isWaterShop || it.key in com.example.psbill.core.AppModules.waterKeys }
                 .filter { it.key !in com.example.psbill.core.AppModules.ownerOnlyKeys || staffRole != "attendant" }
-            val bottomKeys = com.example.psbill.core.AppModules.bottomKeys(drawerItems, staffRole == "attendant")
+            val bottomKeys = com.example.psbill.core.AppModules.bottomKeys(drawerItems, staffRole == "attendant", isWaterShop)
             // The home screen may not be compiled in (or not enabled for this partner). Attendants start on their tanks.
             LaunchedEffect(drawerItems.map { it.key }) {
                 if (drawerItems.isNotEmpty() && drawerItems.none { it.key == selectedKey } && selectedKey != "settings" && selectedKey != com.example.psbill.ui.MORE_KEY) {

@@ -76,6 +76,12 @@ object AppModules {
 
     /** Water-shop screens (the web's water menu): Today replaces the generic Dashboard there. */
     val waterOnlyKeys = setOf("today", "board", "setup")
+    /** A water shop gets the water menu (owner 2026-12-06: Fortress opened on Arcade): only these screens, whatever
+     *  other modules the account carries, and Orders / Tanks / Customers always (their modules are added). */
+    val waterKeys = setOf("today", "board", "orders", "stock", "customers", "catalogue", "sms", "inbox", "device_sync",
+        "apps", "usage", "staff", "billing", "business", "businesses", "photos", "roles", "setup")
+    val waterModules = setOf("orders", "inventory", "customers")
+
     /** Screens only the owner opens (money, staff, settings); attendants never see them. */
     val ownerOnlyKeys = setOf("today", "usage", "staff", "billing", "business", "businesses", "photos", "roles", "setup")
 
@@ -92,8 +98,10 @@ object AppModules {
      * Bottom bar: the 4 most used screens this login has, in this order; everything else goes under More.
      * Owners start on Today (water) or the Dashboard, attendants on their tanks.
      */
-    fun bottomKeys(visible: List<NavModule>, attendant: Boolean): List<String> {
-        val order = if (attendant) listOf("stock", "orders", "board", "customers", "sms", "kiosk", "properties")
+    fun bottomKeys(visible: List<NavModule>, attendant: Boolean, water: Boolean = false): List<String> {
+        val order = if (water) {
+            if (attendant) listOf("stock", "orders", "board", "customers") else listOf("today", "orders", "stock", "customers")
+        } else if (attendant) listOf("stock", "orders", "board", "customers", "sms", "kiosk", "properties")
             else listOf("today", "overview", "orders", "customers", "stock", "board", "kiosk", "properties", "sms")
         val keys = visible.map { it.key }.toSet()
         return order.filter { it in keys }.take(4)
