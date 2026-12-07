@@ -27,7 +27,8 @@ import org.json.JSONObject
 @Composable
 fun MeterReadingsScreen(ctx: ModuleContext) {
     val api = remember(ctx.server, ctx.partnerId) { Api(ctx) }
-    val res = rememberResource(api, "/api/v1/stock/${ctx.partnerId}/meter-readings?days=30")
+    var archived by remember { mutableStateOf(false) }   // readings before the tank's fresh start (audits)
+    val res = rememberResource(api, "/api/v1/stock/${ctx.partnerId}/meter-readings?days=30" + if (archived) "&archived=1" else "")
     var open by remember { mutableStateOf<String?>(null) }
     var showOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -36,6 +37,22 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
     ResourceList(res) { r ->
         val unit = r.obj("item").s("unit", "L")
         r.s("message").takeIf { it.isNotBlank() }?.let { item { Banner(it) } }
+        val freshAt = r.s("fresh_start_at").takeIf { it.isNotBlank() && it != "null" }
+        if (archived) item {
+            val hist = r.arr("fresh_starts").reversed()
+            Banner("Archived readings (audit)",
+                "Before the fresh start" + (freshAt?.let { " on ${Fmt.dateTime(it)}" } ?: "") + ", as they were. Not counted in the current accuracy." +
+                    hist.joinToString("") { h ->
+                        val b = h.obj("before")
+                        "\n${Fmt.dateTime(h.s("at"))}: storage ${b?.d("storage")?.let { Fmt.num(it) } ?: "-"} -> ${Fmt.num(h.d("storage"))} $unit, " +
+                            "ready ${b?.d("ready")?.let { Fmt.num(it) } ?: "-"} -> ${Fmt.num(h.d("ready"))} $unit" +
+                            (h.d("reading")?.let { ", meter ${b?.d("reading")?.let { x -> Fmt.num(x, 4) } ?: "-"} -> ${Fmt.num(it, 4)}" } ?: "")
+                    },
+                Tone.Warn, action = "Back to current") { archived = false }
+        } else if (freshAt != null) item {
+            Banner("Counting from the fresh start on ${Fmt.dateTime(freshAt)}",
+                "Readings before it are archived for audits.", Tone.Info, action = "Archived readings") { archived = true }
+        }
         // water products that take no water: the meter shows their water as unaccounted (owner 2026-12-06)
         val bad = links.data?.let { it.arr("missing") + it.arr("wrong") }.orEmpty()
         if (bad.isNotEmpty()) item {
@@ -109,7 +126,8 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
                             style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
                     }
                     when {
-                        p.b("baseline") -> Tag("First reading", AjiriwaColors.TextMuted)
+                        p.b("archived") && p.b("baseline") -> Tag("Archived · first", AjiriwaColors.TextMuted)
+                        p.b("baseline") -> Tag(if (freshAt != null && !archived) "Fresh start" else "First reading", AjiriwaColors.TextMuted)
                         gap == null -> {}
                         kotlin.math.abs(gap) < 1 || p.b("water_ok") -> Tag("Balanced", AjiriwaColors.Success)
                         gap > 0 -> Tag("${Fmt.litres(gap, unit)} not sold", AjiriwaColors.Danger)
