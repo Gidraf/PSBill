@@ -90,7 +90,10 @@ object PhoneLock {
         if (Build.VERSION.SDK_INT >= 29) runCatching { d.setDefaultSmsApplication(a, c.packageName) }.onFailure { problems += "sms: ${it.message}" }
         else problems += "SMS app: Android 10+ needed to force it (asked instead)"
         val hidden = mutableSetOf<String>()
-        smsApps(c).forEach { p -> if (runCatching { d.setApplicationHidden(a, p, true) }.getOrDefault(false)) hidden += p }
+        // hide the other messengers only once Ajiriwa really is the SMS app: with none, Android refuses every SMS
+        // (RESULT_NO_DEFAULT_SMS_APP = FAILED_CODE_32, owner 2026-12-07)
+        if (isDefaultSms(c)) smsApps(c).forEach { p -> if (runCatching { d.setApplicationHidden(a, p, true) }.getOrDefault(false)) hidden += p }
+        else problems += "sms: Ajiriwa is not the SMS app, other messengers left visible"
         prefs(c).edit().putStringSet("hidden", hidden).putBoolean("locked", true).apply()
         runCatching { d.setUninstallBlocked(a, c.packageName, true) }
         RESTRICTIONS.forEach { r -> runCatching { d.addUserRestriction(a, r) } }
@@ -125,6 +128,22 @@ object PhoneLock {
         prefs(c).edit().putBoolean("locked", false).putStringSet("hidden", emptySet()).apply()
         ActivityLog.log("phone_released", context = c)
         if (giveUpOwner) runCatching { @Suppress("DEPRECATION") d.clearDeviceOwnerApp(c.packageName) }
+    }
+
+    /** Some app must be the default SMS app or Android refuses every send (code 32). Device owner: make Ajiriwa the
+     *  SMS app again, else bring the hidden messengers back. True when a default SMS app exists afterwards. */
+    fun ensureSmsApp(c: Context): Boolean {
+        fun has() = runCatching { !Telephony.Sms.getDefaultSmsPackage(c).isNullOrBlank() }.getOrDefault(true)
+        if (has()) return true
+        if (!isDeviceOwner(c)) return false
+        val d = dpm(c); val a = admin(c)
+        if (Build.VERSION.SDK_INT >= 29) runCatching { d.setDefaultSmsApplication(a, c.packageName) }
+        if (has()) return true
+        (prefs(c).getStringSet("hidden", emptySet()) ?: emptySet()).forEach { p -> runCatching { d.setApplicationHidden(a, p, false) } }
+        prefs(c).edit().putStringSet("hidden", emptySet()).apply()
+        if (Build.VERSION.SDK_INT >= 29 && !has()) smsApps(c).firstOrNull()?.let { p -> runCatching { d.setDefaultSmsApplication(a, p) } }
+        ActivityLog.log("sms_app_repaired", context = c)
+        return has()
     }
 
     /** Without device owner: Android's own "make Ajiriwa the home / SMS app" prompts. */

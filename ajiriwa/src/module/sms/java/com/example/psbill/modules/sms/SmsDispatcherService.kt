@@ -48,6 +48,7 @@ class SmsDispatcherService : Service() {
 
     companion object {
         const val CHANNEL_ID = "ajiriwa_sms_channel"
+        private const val CODE_NO_DEFAULT_SMS_APP = 32   // SmsManager.RESULT_NO_DEFAULT_SMS_APP (API 30+)
         private const val SMS_SENT_ACTION = "com.example.psbill.SMS_SENT"
         private const val HEARTBEAT_MS = 15_000L
         private const val SEND_SPACING_MS = 1_500L
@@ -139,13 +140,8 @@ class SmsDispatcherService : Service() {
             val body = intent.getStringExtra("body") ?: ""
 
             if (resultCode != Activity.RESULT_OK) {
-                val reason = when (resultCode) {
-                    SmsManager.RESULT_ERROR_GENERIC_FAILURE -> "FAILED_GENERIC"
-                    SmsManager.RESULT_ERROR_NO_SERVICE -> "FAILED_NO_SERVICE"
-                    SmsManager.RESULT_ERROR_NULL_PDU -> "FAILED_NULL_PDU"
-                    SmsManager.RESULT_ERROR_RADIO_OFF -> "FAILED_RADIO_OFF"
-                    else -> "FAILED_CODE_$resultCode"
-                }
+                val reason = failReason(resultCode)
+                if (resultCode == CODE_NO_DEFAULT_SMS_APP) noSmsApp()
                 smsPartFailed[smsId] = reason
                 Log.e(TAG, "Part $partIndex/$partCount FAILED for $smsId ($reason)")
             } else {
@@ -461,6 +457,7 @@ class SmsDispatcherService : Service() {
 
         sendExecutor.execute {
             try {
+                com.example.psbill.core.PhoneLock.ensureSmsApp(this)   // none = Android refuses it (code 32)
                 val smsManager = resolveSmsManager()
                 val parts = smsManager.divideMessage(text)
                 markAsDispatched(recipient, text)
@@ -496,6 +493,42 @@ class SmsDispatcherService : Service() {
                 reportSmsStatus(smsId, "FAILED", "FAILED_EXCEPTION: ${e.message}")
             }
             try { Thread.sleep(SEND_SPACING_MS) } catch (_: InterruptedException) {}
+        }
+    }
+
+    /** Android's SmsManager result codes in words (the dashboard shows them). */
+    private fun failReason(code: Int): String = when (code) {
+        SmsManager.RESULT_ERROR_GENERIC_FAILURE -> "FAILED_GENERIC"
+        SmsManager.RESULT_ERROR_NO_SERVICE -> "FAILED_NO_SERVICE"
+        SmsManager.RESULT_ERROR_NULL_PDU -> "FAILED_NULL_PDU"
+        SmsManager.RESULT_ERROR_RADIO_OFF -> "FAILED_RADIO_OFF"
+        5 -> "FAILED_LIMIT_EXCEEDED"
+        7, 8 -> "FAILED_SHORT_CODE_NOT_ALLOWED"
+        9 -> "FAILED_RADIO_NOT_AVAILABLE"
+        10 -> "FAILED_NETWORK_REJECT"
+        17 -> "FAILED_NETWORK_ERROR"
+        19 -> "FAILED_INVALID_SMSC_ADDRESS"
+        30 -> "FAILED_RETRY_FAILED"
+        CODE_NO_DEFAULT_SMS_APP -> "FAILED_NO_DEFAULT_SMS_APP"
+        else -> "FAILED_CODE_$code"
+    }
+
+    /** No default SMS app on the phone (code 32): repair it (device owner), else ask the attendant once an hour. */
+    private fun noSmsApp() {
+        if (com.example.psbill.core.PhoneLock.ensureSmsApp(this)) return
+        val p = getSharedPreferences("AttenderPrefs", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - p.getLong("no_sms_app_told", 0) < 3_600_000) return
+        p.edit().putLong("no_sms_app_told", System.currentTimeMillis()).apply()
+        runCatching {
+            val open = Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val pi = PendingIntent.getActivity(this, 32, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle("SMS can't be sent")
+                .setContentText("This phone has no SMS app. Tap and choose Ajiriwa as the SMS app.")
+                .setStyle(NotificationCompat.BigTextStyle().bigText("This phone has no default SMS app, so Android blocks every SMS. Tap, open SMS app and choose Ajiriwa."))
+                .setContentIntent(pi).setAutoCancel(true).build()
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(3232, n)
         }
     }
 
