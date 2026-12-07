@@ -105,6 +105,7 @@ object StockFeature : FeatureModule() {
         var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
         var reload by remember { mutableIntStateOf(0) }
         var error by remember { mutableStateOf<String?>(null) }
+        var loading by remember { mutableStateOf(true) }
         var action by remember { mutableStateOf<Pair<JSONObject, String>?>(null) }
         var units by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
         var unit by remember { mutableStateOf("") } // "" all, "-" not assigned
@@ -121,10 +122,12 @@ object StockFeature : FeatureModule() {
             }
         }
         LaunchedEffect(reload) {
+            loading = true
             runCatching { api.items() }.onSuccess { r ->
                 items = r.optJSONArray("items").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) } }
                 error = null
-            }.onFailure { error = it.message }
+            }.onFailure { error = it.message ?: "Could not load the tanks" }
+            loading = false
             runCatching { api.bundles() }.onSuccess { r ->
                 bundles = r.optJSONArray("bundles").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) } }
             }
@@ -134,7 +137,14 @@ object StockFeature : FeatureModule() {
             TabRow(selectedTabIndex = tab, containerColor = AjiriwaColors.Canvas, contentColor = AjiriwaColors.Primary) {
                 (if (ctx.isAttendant) listOf("Tanks", "Activity") else listOf("Tanks", "Activity", "Report", "Tally")).forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
             }
-            error?.let { Text(it, color = AjiriwaColors.Danger, modifier = Modifier.padding(16.dp)) }
+            // a thin line while loading: the page stays usable (owner 2026-12-07: a slow phone looked blank)
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = AjiriwaColors.Primary)
+            error?.let {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(it, color = AjiriwaColors.Danger, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { reload++ }) { Text("Retry") }
+                }
+            }
             when (tab) {
                 0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // meter reading first (owner 2026-11-26), then the filter turn, then the tanks
@@ -161,7 +171,9 @@ object StockFeature : FeatureModule() {
                         val u = i.optString("business_unit_id").takeIf { it.isNotBlank() && it != "null" }
                         when (unit) { "" -> true; "-" -> u == null; else -> u == unit }
                     }
-                    if (shown.isEmpty() && error == null) item {
+                    if (shown.isEmpty() && loading) item {
+                        Text("Loading the tanks...", color = AjiriwaColors.TextSecondary)
+                    } else if (shown.isEmpty() && error == null) item {
                         Text("No stock items here yet — add them on the web dashboard (Inventory → Levels & flow).", color = AjiriwaColors.TextSecondary)
                     }
                     items(shown, key = { it.getString("id") }) { item -> LevelCard(item, ctx.isAttendant) { a -> action = item to a } }
@@ -489,6 +501,7 @@ object StockFeature : FeatureModule() {
         var saving by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { f = runCatching { api.filters() }.getOrNull() }
         val s = f ?: return
+        if (s.optBoolean("no_filters")) return          // water bought purified: no filters to change
         val overdue = s.optBoolean("overdue")
         val hours = s.optDouble("due_in_hours")
         Column(
@@ -537,11 +550,16 @@ object StockFeature : FeatureModule() {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AjiriwaColors.Surface).padding(14.dp)) {
             Text(item.optString("name"), color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             if (item.optBoolean("meter_enabled")) Text(
-                "Meter ${item.optString("meter_number")} · last ${fmt(item.optDouble("last_meter_reading", 0.0))} ${item.optString("meter_unit").takeIf { it != "null" } ?: ""}" +
+                "Meter${item.optString("meter_number").takeIf { it.isNotBlank() && it != "null" }?.let { " $it" } ?: ""} · last ${fmt(item.optDouble("last_meter_reading", 0.0))} ${item.optString("meter_unit").takeIf { it != "null" } ?: ""}" +
                     (item.optString("last_meter_at").takeIf { it.length >= 16 }?.let { " · ${it.take(16).replace('T', ' ')}" } ?: ""),
                 color = AjiriwaColors.TextMuted, fontSize = 11.sp,
             )
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // one tank (water bought purified, DISPENSE): no second tank to draw
+            val oneTank = bulk && !item.optBoolean("has_ready_tank", true)
+            if (oneTank) Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center) {
+                Gauge(item.optString("storage_label"), item.optDouble("storage_qty", 0.0), item.optDouble("storage_pct").takeIf { !it.isNaN() }, unit,
+                    Color(0xFF0EA5E9), Modifier.fillMaxWidth(0.6f))
+            } else Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Gauge(item.optString("storage_label"), item.optDouble("storage_qty", 0.0), item.optDouble("storage_pct").takeIf { !it.isNaN() }, unit, AjiriwaColors.TextMuted, Modifier.weight(1f))
                 Text("→", color = AjiriwaColors.TextMuted, fontSize = 22.sp)
                 Gauge(item.optString("ready_label"), item.optDouble("ready_qty", 0.0), item.optDouble("ready_pct").takeIf { !it.isNaN() }, unit,

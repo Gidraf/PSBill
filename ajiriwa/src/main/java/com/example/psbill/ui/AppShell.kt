@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,7 +116,15 @@ fun AppShell(
             }
         },
     ) { padding ->
+        // a thin line while the screen loads something (shown after 400 ms, so quick calls never flash); never blocks
+        val busy by com.example.psbill.core.NetActivity.busy.collectAsState()
+        var showBusy by remember { mutableStateOf(false) }
+        LaunchedEffect(busy > 0) {
+            if (busy > 0) { kotlinx.coroutines.delay(400); showBusy = true } else showBusy = false
+        }
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            if (showBusy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).zIndex(1f), color = AjiriwaColors.Primary,
+                trackColor = Color.Transparent)
             AnimatedContent(
                 targetState = selectedKey,
                 transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 40 }) togetherWith fadeOut(tween(90)) },

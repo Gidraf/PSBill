@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -329,8 +330,13 @@ private fun MeterCard(m: JSONObject, onReading: (String) -> Unit, notMoved: Bool
         else -> 0
     }
     val last = m.optDouble("last_reading").takeIf { !it.isNaN() }
-    val design = m.optJSONObject("design")
-    if (design != null) { DesignMeterCard(m, design, last, onReading, notMoved, onNotMoved); return }
+    // no picture from the server (old answer kept offline): m3 = the standard 5 black + 4 red, litres = litre counter
+    val design = m.optJSONObject("design") ?: JSONObject(
+        if (cubic) """{"key":"drum_4","unit":"m3","whole":5,"frac":4,"whole_kind":"drum","frac_kind":"roller","body":"black",
+            "frac_labels":["100 L","10 L","1 L","0.1 L"],"how":"Copy the numbers left to right: the 5 black ones are m3, then the 4 red ones."}"""
+        else """{"key":"litre_counter","unit":"L","whole":6,"frac":1,"whole_kind":"roller","frac_kind":"roller","body":"plastic",
+            "frac_labels":["0.1 L"],"how":"Read the total litres counter: black numbers are litres, the red one is 0.1 L."}""")
+    if (design.length() > 0) { DesignMeterCard(m, design, last, onReading, notMoved, onNotMoved); return }
     val key = m.optString("item_id") + "|" + m.optString("last_reading")
     val lastBd = remember(key) { BigDecimal.valueOf(last ?: 0.0) }
     val drumCount = maxOf(4, lastBd.toBigInteger().toString().length)
@@ -410,8 +416,12 @@ private fun Drum(d: Int, width: androidx.compose.ui.unit.Dp = 36.dp, face: DrumF
     val stepPx = with(LocalDensity.current) { (width * 8 / 9).toPx() }
     val spin = remember(stepPx) { MeterWheels.Spin(stepPx) }
     val bumpNow by rememberUpdatedState(bump)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 2.dp)) {
-        Text("▲", color = Color(0xFF475569), fontSize = 16.sp, modifier = Modifier.clickable { bump(1) }.padding(6.dp))
+    // the arrows are exactly as wide as the drum, so 9+ drums still fit a small phone (2026-12-07: the arrows
+    // made every column ~30 dp and the 9th digit of the standard meter fell off the card)
+    val arrow = (16 * (width.value / 36f).coerceIn(0.75f, 1f)).sp
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 1.dp)) {
+        Text("▲", color = Color(0xFF475569), fontSize = arrow, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.width(width).clickable { bump(1) }.padding(vertical = 6.dp))
         Box(
             Modifier.width(width).height(width * 4 / 3).clip(RoundedCornerShape(4.dp))
                 .background(face.brush)
@@ -424,7 +434,8 @@ private fun Drum(d: Int, width: androidx.compose.ui.unit.Dp = 36.dp, face: DrumF
                 .clickable { bump(1) },
             contentAlignment = Alignment.Center,
         ) { Text("$d", color = face.text, fontSize = (28 * width.value / 36).sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace) }
-        Text("▼", color = Color(0xFF475569), fontSize = 16.sp, modifier = Modifier.clickable { bump(-1) }.padding(6.dp))
+        Text("▼", color = Color(0xFF475569), fontSize = arrow, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.width(width).clickable { bump(-1) }.padding(vertical = 6.dp))
     }
 }
 
@@ -537,12 +548,14 @@ private fun DesignMeterCard(m: JSONObject, d: JSONObject, last: Double?, onReadi
                 .background(if (lcd) Color(0xFFE5E7EB) else Color(0xFFF8FAFC)).padding(vertical = 16.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
         ) { BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val drumWidth = minOf(36.dp, (maxWidth - 48.dp) / inWindow.coerceAtLeast(1) - 4.dp).coerceAtLeast(20.dp)
+            // every digit must be visible: the drums share the width (2 dp gap each, row padding, LCD dot + unit)
+            val extra = 12.dp + if (lcd) 44.dp else 0.dp
+            val drumWidth = minOf(40.dp, (maxWidth - extra) / inWindow.coerceAtLeast(1) - 2.dp).coerceAtLeast(18.dp)
             val dialSize = minOf(116.dp, (maxWidth - 12.dp) / 2)
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (lcd) "TOTAL" else if (unit == "L") "LITRES" else "m³", color = Color(0xFF475569), fontSize = 12.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Row(Modifier.clip(RoundedCornerShape(6.dp)).background(if (lcd) Color(0xFFB7C4A1) else Color(0xFFCBD5E1))
+                Row(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(6.dp)).background(if (lcd) Color(0xFFB7C4A1) else Color(0xFFCBD5E1))
                     .then(if (lcd) Modifier.border(3.dp, Color(0xFF4B5563), RoundedCornerShape(6.dp)) else Modifier)
                     .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     (0 until inWindow).forEach { i ->

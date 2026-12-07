@@ -5,6 +5,8 @@ object Fixtures {
     private val routes = mutableListOf<Triple<String, String, String>>() // method, prefix, body
 
     fun get(prefix: String, body: String) { routes += Triple("GET", prefix, body.trimIndent()) }
+    /** Wins over the sample answer with the same path (a real business's shape). */
+    fun first(prefix: String, body: String) { routes.add(0, Triple("GET", prefix, body.trimIndent())) }
 
     fun answer(method: String, path: String): String? {
         if (method != "GET") return """{"ok":true}"""

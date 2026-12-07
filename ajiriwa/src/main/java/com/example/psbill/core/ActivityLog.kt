@@ -151,6 +151,7 @@ object ActivityLog {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
+            .addInterceptor(NetActivity.interceptor)
             .addInterceptor(Branches.interceptor)
             .addInterceptor(interceptor)
             .build()
