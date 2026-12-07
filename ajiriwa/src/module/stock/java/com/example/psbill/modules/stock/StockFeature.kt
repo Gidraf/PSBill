@@ -112,6 +112,7 @@ object StockFeature : FeatureModule() {
         var restockBundle by remember { mutableStateOf<JSONObject?>(null) }
         var packBundle by remember { mutableStateOf<JSONObject?>(null) }
         var restockAll by remember { mutableStateOf(false) }
+        var countAll by remember { mutableStateOf(false) }
         val calls = remember(api) { StockCalls(get = { api.get(it) }, post = { path, body -> api.post(path, body) }) }
 
         LaunchedEffect(Unit) {
@@ -144,6 +145,9 @@ object StockFeature : FeatureModule() {
                     item(key = "restock_all") {
                         OutlinedButton(onClick = { restockAll = true }, modifier = Modifier.fillMaxWidth()) { Text("Restock by product") }
                     }
+                    if (items.isNotEmpty()) item(key = "count_all") {
+                        OutlinedButton(onClick = { countAll = true }, modifier = Modifier.fillMaxWidth()) { Text("Stock take - count everything") }
+                    }
                     if (units.isNotEmpty()) item {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = unit == "", onClick = { unit = "" }, label = { Text("All") })
@@ -172,6 +176,7 @@ object StockFeature : FeatureModule() {
             }
         }
 
+        if (countAll) StockTakeAllDialog(calls, items, onDone = { countAll = false; reload++ }, onDismiss = { countAll = false })
         if (restockAll) RestockProductsDialog(calls, ctx.isAttendant, onDone = { restockAll = false; reload++ }, onDismiss = { restockAll = false })
         packBundle?.let { b ->
             PackBundleDialog(calls, b.optString("id"), b.optString("name"), onDone = { packBundle = null; reload++ }, onDismiss = { packBundle = null })

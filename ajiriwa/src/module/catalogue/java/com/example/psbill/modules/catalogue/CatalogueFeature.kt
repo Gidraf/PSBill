@@ -13,5 +13,5 @@ object CatalogueFeature : FeatureModule() {
     override val nav = NavModule("catalogue", "Catalogue", Icons.AutoMirrored.Filled.List, order = 80)
 
     @Composable
-    override fun Content(ctx: ModuleContext) = CatalogueScreen(ctx.server, ctx.headers)
+    override fun Content(ctx: ModuleContext) = CatalogueScreen(ctx.server, ctx.headers, partnerId = ctx.partnerId, owner = ctx.isOwner)
 }
