@@ -87,6 +87,29 @@ internal fun cList(text: String, vararg keys: String): List<JSONObject> = runCat
 internal fun cNum(v: Double): String = if (v.isNaN()) "" else if (v % 1.0 == 0.0) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
 private fun cPrice(p: JSONObject): Double =
     (p.optString("price").ifBlank { p.optString("selling_price") }).replace(",", "").toDoubleOrNull() ?: 0.0
+/** "20L refill" -> 20 L, "500ml water" -> 0.5 L, "6kg gas" -> 6 kg, "24 x 500ml" -> 12 L (same as the web). */
+internal fun guessHolds(name: String): Pair<Double, String>? {
+    val text = name.lowercase().replace(",", ".")
+    val m = Regex("""(\d+(?:\.\d+)?)\s*(ml|l|lt|ltr|ltrs|litres?|liters?|kg|kgs|g)\b""").find(text) ?: return null
+    var v = m.groupValues[1].toDoubleOrNull() ?: return null
+    val u = m.groupValues[2]
+    val unit = when { u == "ml" -> { v /= 1000; "L" }; u.startsWith("kg") -> "kg"; u == "g" -> { v /= 1000; "kg" }; else -> "L" }
+    Regex("""(\d+)\s*[x*]\s*$""").find(text.substring(0, m.range.first))?.groupValues?.get(1)?.toIntOrNull()
+        ?.takeIf { it > 1 }?.let { v *= it }
+    return Math.round(v * 1000) / 1000.0 to unit
+}
+
+/** Names that never hold water / gas (empty bottle, delivery ...): no amount needed. */
+internal val NO_AMOUNT = Regex("""\b(empty|dispenser|delivery|tap|cap|caps|handle|stand|pump|deposit)\b""", RegexOption.IGNORE_CASE)
+
+/** What a product still misses for the stock to count right: "family" / "amount" / null (fine). */
+internal fun missingHolds(p: JSONObject): String? {
+    if (NO_AMOUNT.containsMatchIn(p.optString("name"))) return null
+    val fam = p.optString("parent_product_id").takeIf { it.isNotBlank() && it != "null" }
+    val q = p.optJSONObject("holds")?.let { if (it.isNull("quantity")) null else it.optDouble("quantity") }
+    return when { fam == null && q == null -> "family"; q == null || q.isNaN() -> "amount"; else -> null }
+}
+
 private fun s(o: JSONObject, k: String) = o.optString(k).takeIf { it.isNotBlank() && it != "null" } ?: ""
 
 /** A picked photo -> JPEG (longest side 1280) as base64 for `image_string` (the server makes the WebP). */
@@ -145,6 +168,10 @@ fun ProductEditDialog(base: String, headers: () -> Headers, product: JSONObject?
     var desc by remember { mutableStateOf(product?.let { s(it, "description") }.orEmpty()) }
     var family by remember { mutableStateOf(oldFamily) }
     var hidden by remember { mutableStateOf(product?.optBoolean("is_hidden") ?: false) }
+    val oldHolds = product?.optJSONObject("holds")
+    var holdsQty by remember { mutableStateOf(oldHolds?.takeIf { !it.isNull("quantity") }?.optDouble("quantity")?.let { cNum(it) }.orEmpty()) }
+    var holdsUnit by remember { mutableStateOf(oldHolds?.let { s(it, "unit") }?.ifBlank { null }
+        ?: guessHolds(product?.optString("name").orEmpty())?.second ?: "L") }
     var picture by remember { mutableStateOf<Pair<String, Bitmap>?>(null) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -154,16 +181,6 @@ fun ProductEditDialog(base: String, headers: () -> Headers, product: JSONObject?
         picture = pictureBase64(context, uri) ?: run { Toast.makeText(context, "Could not read that picture", Toast.LENGTH_SHORT).show(); null }
     }
 
-    fun setFamily(pid: String, then: () -> Unit) {
-        when {
-            family == oldFamily && id.isNotBlank() -> then()
-            family.isNotBlank() -> cCall("$base/api/v1/products/parent-products/$family/children", headers(), "POST",
-                JSONObject().put("child_id", pid)) { ok, t, c -> if (ok) then() else { saving = false; problem = "Saved, but the family was not set: " + cError(t, c) } }
-            oldFamily.isNotBlank() -> cCall("$base/api/v1/products/parent-products/$oldFamily/children/$pid", headers(), "DELETE", null) { ok, t, c ->
-                if (ok) then() else { saving = false; problem = "Saved, but the family was not removed: " + cError(t, c) } }
-            else -> then()
-        }
-    }
 
     fun save() {
         val p = price.replace(",", "").toDoubleOrNull()
@@ -172,12 +189,19 @@ fun ProductEditDialog(base: String, headers: () -> Headers, product: JSONObject?
         saving = true
         val body = JSONObject().put("name", name.trim()).put("price", cNum(p)).put("description", desc.trim()).put("is_hidden", hidden)
         picture?.let { body.put("image_string", it.first) }
+        // family + how much one sale holds = its stock link (server: product_holds), so every sale takes that much
+        if (family != oldFamily || id.isBlank()) body.put("parent_product_id", family)
+        val q = holdsQty.replace(",", "").toDoubleOrNull()
+        if (family.isNotBlank() && holdsQty.isNotBlank()) {
+            if (q == null || q < 0) { saving = false; problem = "Type how much one sale holds, e.g. 20."; return }
+            body.put("holds_quantity", cNum(q)).put("holds_unit", holdsUnit)
+        }
         val url = if (id.isBlank()) "$base/api/v1/products" else "$base/api/v1/products/$id"
         cCall(url, headers(), if (id.isBlank()) "POST" else "PUT", body) { ok, t, c ->
             if (!ok) { saving = false; problem = cError(t, c); return@cCall }
             val pid = id.ifBlank { runCatching { JSONObject(t).optJSONObject("data")?.optString("id") }.getOrNull().orEmpty() }
             val finish = { saving = false; Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show(); onDone() }
-            if (pid.isBlank()) finish() else setFamily(pid) { finish() }
+            finish()
         }
     }
 
@@ -202,7 +226,35 @@ fun ProductEditDialog(base: String, headers: () -> Headers, product: JSONObject?
                 OutlinedTextField(price, { v -> price = v.filter { it.isDigit() || it == '.' } }, label = { Text("Price (KSh)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                 CPicker("Family (groups it in reports)", family,
-                    listOf("" to "No family") + families.map { s(it, "id") to it.optString("name") }, { family = it }, Modifier.fillMaxWidth())
+                    listOf("" to "No family") + families.map { s(it, "id") to it.optString("name") }, {
+                        family = it
+                        if (holdsQty.isBlank()) guessHolds(name)?.let { g -> holdsQty = cNum(g.first); holdsUnit = g.second }
+                    }, Modifier.fillMaxWidth())
+                if (family.isNotBlank()) {
+                    val guess = guessHolds(name)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(holdsQty, { v -> holdsQty = v.filter { it.isDigit() || it == '.' } },
+                            label = { Text("Holds per sale") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        CPicker("Unit", holdsUnit, listOf("L", "kg", "pcs", "m3", "g", "ml").map { it to it }, { holdsUnit = it }, Modifier.width(110.dp))
+                    }
+                    when {
+                        NO_AMOUNT.containsMatchIn(name) -> Text("Empty bottles and delivery hold no water: leave it empty or 0.",
+                            fontSize = 12.sp, color = AjiriwaColors.TextMuted)
+                        holdsQty.isBlank() -> Text("How much one sale takes from the family's stock (a 20L refill = 20 L). " +
+                            "Without it the sale takes nothing and the meter shows the water as missing.",
+                            fontSize = 12.sp, color = AjiriwaColors.Warning)
+                        guess != null && holdsQty.toDoubleOrNull()?.let { kotlin.math.abs(it - guess.first) > 0.001 } == true ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("The name says ${cNum(guess.first)} ${guess.second}.", fontSize = 12.sp, color = AjiriwaColors.Warning,
+                                    modifier = Modifier.weight(1f))
+                                TextButton(onClick = { holdsQty = cNum(guess.first); holdsUnit = guess.second }) { Text("Use ${cNum(guess.first)}") }
+                            }
+                        else -> {}
+                    }
+                } else if (name.isNotBlank() && !NO_AMOUNT.containsMatchIn(name))
+                    Text("Pick its family (Water, Gas ...) so its sales take stock.", fontSize = 12.sp, color = AjiriwaColors.Warning)
                 OutlinedTextField(desc, { desc = it }, label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = !hidden, onCheckedChange = { hidden = !it })

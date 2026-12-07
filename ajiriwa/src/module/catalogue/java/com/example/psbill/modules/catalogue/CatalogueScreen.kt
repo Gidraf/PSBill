@@ -156,6 +156,29 @@ fun CatalogueScreen(server: String, headers: () -> Headers, modifier: Modifier =
             error != null -> EmptyState(Icons.AutoMirrored.Filled.List, "Couldn't load products", error!!)
             filteredProducts.isEmpty() -> EmptyState(Icons.AutoMirrored.Filled.List, "No products found", "No items match '$searchQuery'")
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val missing = products.filter { !it.optBoolean("is_hidden", false) && missingHolds(it) != null }
+                if (missing.isNotEmpty() && searchQuery.isBlank()) item(key = "holds-alert") {
+                    GlassCard(borderColor = AjiriwaColors.Warning) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${missing.size} products don't say how much they hold", color = AjiriwaColors.Warning,
+                                fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Their sales take no water / gas from the stock, so the meter and the tanks don't add up." +
+                                (if (owner) " Tap one to set its family and amount." else " Ask the owner to set them."),
+                                color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                            missing.take(8).forEach { p ->
+                                val what = if (missingHolds(p) == "family") "no family, no amount" else "no amount"
+                                val g = guessHolds(p.optString("name"))
+                                Row(Modifier.fillMaxWidth().then(if (owner) Modifier.clickable { editing = p } else Modifier).padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(p.optString("name"), color = AjiriwaColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                    Text(what + (g?.let { " · name says ${cNum(it.first)} ${it.second}" } ?: ""),
+                                        color = AjiriwaColors.TextMuted, fontSize = 11.sp)
+                                }
+                            }
+                            if (missing.size > 8) Text("and ${missing.size - 8} more (marked below)", color = AjiriwaColors.TextMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
                 val shownBundles = bundleList.filter { searchQuery.isBlank() || it.optString("name").contains(searchQuery, ignoreCase = true) }
                 if (shownBundles.isNotEmpty()) {
                     item(key = "bundles-title") {
@@ -215,6 +238,18 @@ private fun ProductBentoCard(p: JSONObject, onEdit: (() -> Unit)? = null) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(name, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                val holds = p.optJSONObject("holds")
+                val fam = holds?.optString("family")?.takeIf { it.isNotBlank() && it != "null" }
+                val q = holds?.takeIf { !it.isNull("quantity") }?.optDouble("quantity")
+                val unit = holds?.optString("unit")?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                when (missingHolds(p)) {
+                    "family" -> Text("No family, no amount: its sales take no stock", color = AjiriwaColors.Warning, fontSize = 12.sp)
+                    "amount" -> Text("${fam ?: "Family"} · how much it holds is not set", color = AjiriwaColors.Warning, fontSize = 12.sp)
+                    else -> if (q != null) {
+                        val per = price.toDoubleOrNull()?.takeIf { q > 0 }?.let { " · KSh ${cNum(it / q)}/$unit" }.orEmpty()
+                        Text("${fam ?: "Stock"} · holds ${cNum(q)} $unit$per", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                    } else if (fam != null) Text(fam, color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                }
                 if (desc.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(desc.take(90), color = AjiriwaColors.TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
