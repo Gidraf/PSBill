@@ -391,28 +391,36 @@ fun ProgressLine(fraction: Float, color: Color = AjiriwaColors.Primary, modifier
 
 /** A tank seen from the side: the water level fills it, with the % on top. */
 @Composable
-fun TankGauge(fraction: Float?, label: String, value: String, low: Boolean = false, modifier: Modifier = Modifier) {
-    val color = if (low) AjiriwaColors.Warning else AjiriwaColors.Secondary
+fun TankGauge(fraction: Float?, label: String, value: String, low: Boolean = false, modifier: Modifier = Modifier,
+              negative: Boolean = false) {
+    // negative = the books show less than nothing (owner 2026-12-07: "show the minus value on the tank"): the tank is
+    // drawn red with "Below 0", so it is never mistaken for an empty tank
+    val color = if (negative) AjiriwaColors.Danger else if (low) AjiriwaColors.Warning else AjiriwaColors.Secondary
     val f by animateFloatAsState((fraction ?: 0f).coerceIn(0f, 1f), tween(900), label = "tank")
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.width(64.dp).height(96.dp)) {
             Canvas(Modifier.fillMaxSize()) {
                 val r = CornerRadius(14.dp.toPx())
-                drawRoundRect(AjiriwaColors.SurfaceHigh, cornerRadius = r)
-                val h = size.height * f
+                drawRoundRect(if (negative) AjiriwaColors.Danger.copy(alpha = 0.15f) else AjiriwaColors.SurfaceHigh, cornerRadius = r)
+                val h = if (negative) 0f else size.height * f
                 if (h > 0) {
                     val top = size.height - h
                     drawRoundRect(Brush.verticalGradient(listOf(color.copy(alpha = 0.65f), color), startY = top, endY = size.height),
                         topLeft = Offset(0f, top), size = Size(size.width, h), cornerRadius = r)
                 }
-                drawRoundRect(AjiriwaColors.Border, cornerRadius = r, style = Stroke(1.dp.toPx()))
+                drawRoundRect(if (negative) AjiriwaColors.Danger else AjiriwaColors.Border, cornerRadius = r,
+                    style = Stroke((if (negative) 2 else 1).dp.toPx()))
             }
-            Text(if (fraction == null) "—" else "${(fraction * 100).toInt()}%", Modifier.align(Alignment.Center),
-                style = MaterialTheme.typography.titleSmall.merge(Num), color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
+            Text(if (negative) "Below 0" else if (fraction == null) "—" else if (fraction > 1.5f) "Over" else "${(fraction * 100).toInt()}%",
+                Modifier.align(Alignment.Center),
+                style = MaterialTheme.typography.titleSmall.merge(Num),
+                color = if (negative) AjiriwaColors.Danger else AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(Space.xs))
         Text(label, style = MaterialTheme.typography.labelMedium, color = AjiriwaColors.TextSecondary, maxLines = 1)
-        Text(value, style = MaterialTheme.typography.bodySmall.merge(Num), color = AjiriwaColors.TextPrimary, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.bodySmall.merge(Num),
+            color = if (negative) AjiriwaColors.Danger else AjiriwaColors.TextPrimary,
+            fontWeight = if (negative) FontWeight.Bold else null, maxLines = 1)
     }
 }
 

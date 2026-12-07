@@ -125,7 +125,7 @@ private fun TanksCard(ctx: ModuleContext, tanks: List<JSONObject>, filters: JSON
                     val x = t.obj(side)
                     val pct = x.d("pct")
                     TankGauge(pct?.let { (it / 100).toFloat() }, x.s("label").ifBlank { side.replaceFirstChar { it.uppercase() } },
-                        Fmt.litres(x.d("qty"), t.s("unit", "L")), x.b("low"))
+                        Fmt.litres(x.d("qty"), t.s("unit", "L")), x.b("low"), negative = (x.d("qty") ?: 0.0) < 0)
                 }
             }
             listOf("storage", "purified").mapNotNull { t.obj(it).s("check").takeIf { c -> c.isNotBlank() } }.forEach {

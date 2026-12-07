@@ -406,6 +406,7 @@ private fun MeterCard(m: JSONObject, onReading: (String) -> Unit, notMoved: Bool
                 else -> Text("= ${"%,.1f".format(l)} $itemUnit since the last reading", color = Color(0xFF0369A1),
                     fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
+            OrdersHint(litres, m.optJSONObject("check"), itemUnit, unit)
         }
     }
 }
@@ -495,6 +496,39 @@ internal enum class DrumFace(val brush: Brush, val text: Color) {
     BLACK(Brush.verticalGradient(listOf(Color.Black, Color(0xFF262626), Color.Black)), Color.White),
     RED(Brush.verticalGradient(listOf(Color(0xFF7F1D1D), Color(0xFFC81E1E), Color(0xFF7F1D1D))), Color.White),
     LCD(Brush.verticalGradient(listOf(Color(0xFFB7C4A1), Color(0xFFB7C4A1))), Color(0xFF111827)),
+}
+
+/**
+ * What the orders paid / delivered / packed since the last reading say (server meter_check.limits, owner
+ * 2026-12-07): a suggested range for the reading, and a warning when the litres are further than the margin (litres,
+ * not a percentage) from what the orders took - the server holds such a reading once.
+ */
+@Composable
+private fun OrdersHint(litres: Double?, check: JSONObject?, unit: String, meterUnit: String) {
+    if (check == null || !check.has("orders_litres")) return
+    val sold = check.optDouble("orders_litres", Double.NaN)
+    val margin = check.optDouble("margin_litres", Double.NaN)
+    if (sold.isNaN() || margin.isNaN()) return
+    val lo = check.optDouble("expected_min", Double.NaN)
+    val hi = check.optDouble("expected_max", Double.NaN)
+    val range = if (!lo.isNaN() && !hi.isNaN())
+        " The reading should be about ${BigDecimal.valueOf(lo).stripTrailingZeros().toPlainString()} to " +
+            "${BigDecimal.valueOf(hi).stripTrailingZeros().toPlainString()} $meterUnit." else ""
+    Text("Orders since the last reading took about ${"%,.0f".format(sold)} $unit (allowed difference ${"%,.0f".format(margin)} $unit).$range",
+        color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+    val l = litres ?: return
+    if (l <= 0) return
+    val diff = l - sold
+    if (kotlin.math.abs(diff) > margin) {
+        Text(
+            if (diff > 0) "This reading is ${"%,.0f".format(diff)} $unit MORE than the orders took. Check every number again" +
+                " - a red dial read one place off is the usual mistake. If it is right, save it twice."
+            else "This reading is ${"%,.0f".format(-diff)} $unit LESS than the orders took. Check the numbers - or water left" +
+                " without passing the meter. If it is right, save it twice.",
+            color = Color(0xFFB45309), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    } else {
+        Text("Fits the orders.", color = Color(0xFF15803D), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 /** Why the litres look impossible (same rule as the server's meter_check.implausible), else null. */
@@ -611,6 +645,7 @@ private fun DesignMeterCard(m: JSONObject, d: JSONObject, last: Double?, onReadi
                     }
                 }
             }
+            OrdersHint(litres, m.optJSONObject("check"), itemUnit, unitLabel)
         }
     }
 }

@@ -387,11 +387,18 @@ object StockFeature : FeatureModule() {
                     .border(1.dp, AjiriwaColors.Border, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(fill).background(if (value < 0) AjiriwaColors.Danger else color))
-                pct?.let { Text("${it.toInt()}%", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center)) }
+                if (value < 0) {   // less than nothing in the books: red, never drawn as an empty tank (owner 2026-12-07)
+                    Box(Modifier.fillMaxSize().background(AjiriwaColors.Danger.copy(alpha = 0.15f)).border(2.dp, AjiriwaColors.Danger, RoundedCornerShape(12.dp)))
+                    Text("Below 0", color = AjiriwaColors.Danger, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+                } else {
+                    Box(Modifier.fillMaxWidth().fillMaxHeight(fill).background(color))
+                    pct?.let { Text(if (it > 150) "Over" else "${it.toInt()}%", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center)) }
+                }
             }
             Text("${fmt(value)} $unit", color = if (value < 0) AjiriwaColors.Danger else AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(label, color = AjiriwaColors.TextMuted, fontSize = 11.sp, maxLines = 1)
+            if (value < 0) Text("Count it or record the delivery", color = AjiriwaColors.Danger, fontSize = 10.sp, maxLines = 2)
+            else if ((pct ?: 0.0) > 150) Text("More than it holds - fix the size", color = AjiriwaColors.Warning, fontSize = 10.sp, maxLines = 2)
         }
     }
 
