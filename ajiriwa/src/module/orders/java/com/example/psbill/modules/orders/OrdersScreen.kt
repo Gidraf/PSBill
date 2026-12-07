@@ -132,7 +132,8 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     }
 
     var selectedOrder by remember { mutableStateOf<JSONObject?>(null) }    // detail sheet
-    var stkOrder by remember { mutableStateOf<JSONObject?>(null) }         // STK push modal
+    var stkOrder by remember { mutableStateOf<JSONObject?>(null) }
+    var linkAsk by remember { mutableStateOf<List<String>?>(null) }      // [orderId, method, code, details] awaiting a customer link         // STK push modal
     var stkPhone by remember { mutableStateOf("") }
     var showCreateOrderScreen by remember { mutableStateOf(false) }
     var manageOrder by remember { mutableStateOf<JSONObject?>(null) }
@@ -261,10 +262,12 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         status: String,
         paymentMethod: String = "CASH",
         mpesaCode: String = "",
-        mpesaDetails: String = ""
+        mpesaDetails: String = "",
+        link: JSONObject? = null
     ) {
         val payload = JSONObject().apply {
             put("status", status)
+            link?.keys()?.forEach { k -> put(k, link.get(k)) }
             put("payment_method", paymentMethod)
             if (mpesaCode.isNotBlank()) put("mpesa_receipt", mpesaCode)
             if (mpesaDetails.isNotBlank()) put("mpesa_details", mpesaDetails)
@@ -294,6 +297,20 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         })
     }
 
+
+    // Delivered with no real number on the order -> ask to link the customer first (thank-you SMS + points)
+    fun deliver(order: JSONObject, paymentMethod: String, mpesaCode: String, mpesaDetails: String) {
+        val phone = order.optString("user_phone").ifBlank { order.optString("phone") }
+        if (hasRealCustomer(phone)) updateStatus(order.optString("id"), "DELIVERED", paymentMethod, mpesaCode, mpesaDetails)
+        else linkAsk = listOf(order.optString("id"), paymentMethod, mpesaCode, mpesaDetails)
+    }
+    linkAsk?.let { a ->
+        LinkCustomerDialog(client, base, headers, partnerId.ifBlank { selectedOrder?.optString("partner_id").orEmpty() },
+            "delivered", onDismiss = { linkAsk = null }) { link ->
+            linkAsk = null
+            updateStatus(a[0], "DELIVERED", a[1], a[2], a[3], link)
+        }
+    }
 
     // ── Send Receipt via SMS ──────────────────────────────────────────────────
     fun sendReceiptSms(orderId: String) {
@@ -540,7 +557,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                                     action = com.example.psbill.DeliveryTrackingService.ACTION_STOP_DELIVERY
                                 }
                                 context.startService(intent)
-                                updateStatus(orderId, "DELIVERED", paymentMethod, mpesaCode, mpesaDetails)
+                                deliver(order, paymentMethod, mpesaCode, mpesaDetails)
                                 Toast.makeText(context, "✅ Delivery Session Completed", Toast.LENGTH_SHORT).show()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
@@ -554,7 +571,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     Text("Order Actions", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = { updateStatus(orderId, "DELIVERED", paymentMethod, mpesaCode, mpesaDetails) },
+                            onClick = { deliver(order, paymentMethod, mpesaCode, mpesaDetails) },
                             colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
                             modifier = Modifier.weight(1f)
                         ) { Text("✅ Delivered", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
@@ -732,6 +749,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     Box(modifier.fillMaxSize()) {
     Column(modifier.fillMaxSize().padding(rootPadding)) {
         if (isCompact) {
+            AnimatedVisibility(visible = !chromeHidden) {   // only the orders show while scrolling (owner 2026-12-07)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Orders", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -749,6 +767,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                 IconButton(onClick = { load() }) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = AjiriwaColors.PrimaryAccent)
                 }
+            }
             }
             AnimatedVisibility(visible = !chromeHidden) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
