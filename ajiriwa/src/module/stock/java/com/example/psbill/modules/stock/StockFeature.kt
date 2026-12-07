@@ -610,6 +610,7 @@ object StockFeature : FeatureModule() {
                 if (item.optBoolean("meter_enabled")) AssistChip(onClick = { onAction("RECYCLE") }, label = { Text("Recycle (not clean)") })
                 if (!attendant) AssistChip(onClick = { onAction("EDIT") }, label = { Text("Edit levels") })
                 AssistChip(onClick = { onAction("STOCK_TAKE") }, label = { Text("Stock take") })
+                if (!attendant && bulk) AssistChip(onClick = { onAction("FRESH_START") }, label = { Text("Start fresh") })
             }
         }
     }
@@ -637,13 +638,14 @@ object StockFeature : FeatureModule() {
         var cap1 by remember { mutableStateOf(v("storage_capacity")) }
         var cap2 by remember { mutableStateOf(v("ready_capacity")) }
         var note by remember { mutableStateOf("") }
+        var reading by remember { mutableStateOf("") }
         var reason by remember { mutableStateOf(if (item.optString("kind") == "BULK") "LEAK" else "SPOILED") }
         var bucket by remember { mutableStateOf(if (action in listOf("RESTOCK", "BACKWASH")) "storage" else "ready") }
         var saving by remember { mutableStateOf(false) }
         val title = when (action) {
             "RESTOCK" -> "Restock"; "METER" -> "Meter reading"; "TRANSFER" -> item.optString("transfer_label")
             "SALE" -> "Sale"; "WASTE" -> "Loss / spoiled"; "BACKWASH" -> "Backwash"; "EDIT" -> "Edit levels"
-            "RECYCLE" -> "Recycle water"; else -> "Stock take"
+            "RECYCLE" -> "Recycle water"; "FRESH_START" -> "Start fresh"; else -> "Stock take"
         }
         val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
         AlertDialog(
@@ -714,6 +716,24 @@ object StockFeature : FeatureModule() {
                             OutlinedTextField(amount2, { amount2 = it }, label = { Text("${item.optString("ready_label")} ($unit)") }, keyboardOptions = num, singleLine = true)
                             OutlinedTextField(cap2, { cap2 = it }, label = { Text("${item.optString("ready_label")} capacity") }, keyboardOptions = num, singleLine = true)
                         }
+                        "FRESH_START" -> {
+                            // owner 2026-12-07: a milestone - measured levels + today's meter reading start the books again
+                            Text("Measure the tanks and read the meter now. These become the new starting point: nothing before " +
+                                "today counts as missing or as water from nowhere, and every reading from now is checked against the orders.",
+                                fontSize = 12.sp, color = AjiriwaColors.TextMuted)
+                            OutlinedTextField(cap1, { cap1 = it }, label = { Text("${item.optString("storage_label")} size ($unit)") }, keyboardOptions = num, singleLine = true)
+                            OutlinedTextField(cap2, { cap2 = it }, label = { Text("${item.optString("ready_label")} size ($unit)") }, keyboardOptions = num, singleLine = true)
+                            OutlinedTextField(amount, { amount = it }, label = { Text("In ${item.optString("storage_label")} now ($unit)") }, keyboardOptions = num, singleLine = true)
+                            OutlinedTextField(amount2, { amount2 = it }, label = { Text("In ${item.optString("ready_label")} now ($unit)") }, keyboardOptions = num, singleLine = true)
+                            if (item.optBoolean("meter_enabled")) {
+                                val mu = item.optString("meter_unit").takeIf { it != "null" } ?: ""
+                                val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
+                                val faceDecimals = decimals ?: if (mu == "m3") 1 else null
+                                Text("Meter reading now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                if (faceDecimals != null) MeterFace(item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu) { reading = it }
+                                else OutlinedTextField(reading, { reading = it }, label = { Text("Meter now shows ($mu)") }, keyboardOptions = num, singleLine = true)
+                            }
+                        }
                         "STOCK_TAKE" -> {
                             OutlinedTextField(amount, { amount = it }, label = { Text("${item.optString("storage_label")} counted") }, keyboardOptions = num, singleLine = true)
                             OutlinedTextField(amount2, { amount2 = it }, label = { Text("${item.optString("ready_label")} counted") }, keyboardOptions = num, singleLine = true)
@@ -738,7 +758,8 @@ object StockFeature : FeatureModule() {
                 }
             },
             confirmButton = {
-                TextButton(enabled = !saving && (amount.isNotBlank() || (action in listOf("STOCK_TAKE", "EDIT") && amount2.isNotBlank())), onClick = {
+                TextButton(enabled = !saving && (if (action == "FRESH_START") amount.isNotBlank() && (!item.optBoolean("meter_enabled") || reading.isNotBlank())
+                        else amount.isNotBlank() || (action in listOf("STOCK_TAKE", "EDIT") && amount2.isNotBlank())), onClick = {
                     saving = true
                     scope.launch {
                         val id = item.getString("id")
@@ -752,6 +773,15 @@ object StockFeature : FeatureModule() {
                                     put("storage_capacity", cap1.toDoubleOrNull() ?: JSONObject.NULL); put("ready_capacity", cap2.toDoubleOrNull() ?: JSONObject.NULL)
                                     put("note", note)
                                 }.let { b -> confirm = ConfirmAsk { yes -> api.put("/items/$id/levels", b.apply { if (yes) put("confirm", true) }) }; confirm!!.send(false) }
+                                "FRESH_START" -> api.post("/items/$id/fresh-start", JSONObject().apply {
+                                    put("storage", amount); if (amount2.isNotBlank()) put("ready", amount2)
+                                    if (reading.isNotBlank()) put("reading", reading)
+                                    if (cap1.isNotBlank()) put("storage_capacity", cap1); if (cap2.isNotBlank()) put("ready_capacity", cap2)
+                                    put("note", note)
+                                }).also { r ->
+                                    r.put("message", "Started fresh: ${fmt(r.optDouble("storage"))} $unit in storage, ${fmt(r.optDouble("ready"))} $unit ready" +
+                                        (if (r.isNull("reading")) "" else ", meter at ${fmt(r.optDouble("reading"))}") + ". Counting from now.")
+                                }
                                 "RECYCLE" -> api.post("/items/$id/recycle", JSONObject().apply {
                                     put("reading", amount.toDouble()); amount2.toDoubleOrNull()?.let { put("litres", it) }
                                     put("note", note); put("client_ref", "app:${UUID.randomUUID()}")
