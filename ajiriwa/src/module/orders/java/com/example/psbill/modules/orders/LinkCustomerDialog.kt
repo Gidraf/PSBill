@@ -1,6 +1,8 @@
 package com.example.psbill.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,7 +38,8 @@ fun LinkCustomerDialog(
     base: String,
     headers: () -> Headers,
     partnerId: String,
-    statusLabel: String,
+    statusLabel: String,          // "" = link only (no status change)
+    orderId: String? = null,      // suggestions that fit the order's M-Pesa name + hidden digits
     onDismiss: () -> Unit,
     onDone: (JSONObject?) -> Unit,
 ) {
@@ -45,6 +48,28 @@ fun LinkCustomerDialog(
     var picked by remember { mutableStateOf<JSONObject?>(null) }
     var phone by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
+    var suggested by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var forName by remember { mutableStateOf("") }
+    var loadingSug by remember { mutableStateOf(orderId != null) }
+    val linkOnly = statusLabel.isBlank()
+
+    LaunchedEffect(orderId) {
+        if (orderId.isNullOrBlank()) { loadingSug = false; return@LaunchedEffect }
+        val res = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder().url("$base/api/v1/shop/orders/$orderId/link-customer").headers(headers()).get().build()
+                client.newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
+            }.getOrNull()
+        }
+        loadingSug = false
+        if (res != null) {
+            val arr = res.optJSONArray("suggestions")
+            suggested = if (arr == null) emptyList() else (0 until arr.length()).map { arr.getJSONObject(it) }
+            forName = res.optString("name").takeIf { it != "null" }.orEmpty() +
+                (res.optString("masked").takeIf { it.isNotBlank() && it != "null" }?.let { " ($it)" } ?: "")
+            if (res.optBoolean("sure") && suggested.isNotEmpty()) picked = suggested[0]
+        }
+    }
 
     LaunchedEffect(search) {
         if (search.trim().length < 2 || partnerId.isBlank()) { results = emptyList(); return@LaunchedEffect }
@@ -64,6 +89,7 @@ fun LinkCustomerDialog(
     }
 
     fun label(c: JSONObject): String {
+        if (c.has("why")) return "${c.optString("name")}  ${c.optString("phone")}"
         val real = listOf(c.optString("first_name"), c.optString("last_name")).filter { it.isNotBlank() && it != "null" }
             .joinToString(" ")
         val nm = real.ifBlank { c.optString("contact_name").takeIf { it != "null" }.orEmpty() }.ifBlank { "Customer" }
@@ -73,11 +99,27 @@ fun LinkCustomerDialog(
     val canLink = picked != null || (hasRealCustomer(phone) && name.isNotBlank())
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Link the customer?", fontWeight = FontWeight.Bold) },
+        title = { Text(if (linkOnly) "Link to a saved contact" else "Link the customer?", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("This order has no customer number. Link it so they get the thank-you SMS, the receipt and their points.",
                     fontSize = 13.sp)
+                if (orderId != null) {
+                    Text(if (forName.isNotBlank()) "Contacts that match $forName" else "Contacts that match this order",
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (loadingSug) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else if (suggested.isEmpty()) Text("No saved contact fits - search below or type the number.", fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    suggested.forEach { c ->
+                        val on = picked?.optString("id") == c.optString("id")
+                        Column(Modifier.fillMaxWidth().clickable { picked = c }.padding(vertical = 6.dp)) {
+                            Text(label(c), fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            val why = c.optString("why")
+                            if (why.isNotBlank()) Text(why, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 OutlinedTextField(value = search, onValueChange = { search = it; picked = null },
                     label = { Text("Search name, house or number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (results.isNotEmpty()) {
@@ -105,8 +147,11 @@ fun LinkCustomerDialog(
                 val p = picked
                 onDone(if (p != null) JSONObject().put("customer_id", p.optString("id"))
                        else JSONObject().put("customer_phone", phone.trim()).put("customer_name", name.trim()))
-            }) { Text(if (picked != null) "Link and mark $statusLabel" else "Save and mark $statusLabel") }
+            }) { Text(when { linkOnly -> "Link"; picked != null -> "Link and mark $statusLabel"; else -> "Save and mark $statusLabel" }) }
         },
-        dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Just mark $statusLabel") } },
+        dismissButton = {
+            if (linkOnly) TextButton(onClick = onDismiss) { Text("Cancel") }
+            else TextButton(onClick = { onDone(null) }) { Text("Just mark $statusLabel") }
+        },
     )
 }

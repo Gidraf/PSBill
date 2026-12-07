@@ -133,6 +133,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
 
     var selectedOrder by remember { mutableStateOf<JSONObject?>(null) }    // detail sheet
     var stkOrder by remember { mutableStateOf<JSONObject?>(null) }
+    var linkOnly by remember { mutableStateOf<JSONObject?>(null) }      // "Link to a saved contact" (no status change)
     var linkAsk by remember { mutableStateOf<List<String>?>(null) }      // [orderId, method, code, details] awaiting a customer link         // STK push modal
     var stkPhone by remember { mutableStateOf("") }
     var showCreateOrderScreen by remember { mutableStateOf(false) }
@@ -309,6 +310,33 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
             "delivered", onDismiss = { linkAsk = null }) { link ->
             linkAsk = null
             updateStatus(a[0], "DELIVERED", a[1], a[2], a[3], link)
+        }
+    }
+
+    linkOnly?.let { o ->
+        LinkCustomerDialog(client, base, headers, partnerId.ifBlank { o.optString("partner_id") }, "",
+            orderId = o.optString("id"), onDismiss = { linkOnly = null }) { link ->
+            linkOnly = null
+            if (link == null) return@LinkCustomerDialog
+            val req = Request.Builder().url("$base/api/v1/shop/orders/${o.optString("id")}/link-customer")
+                .post(link.toString().toRequestBody(JSON_MT)).headers(headers()).build()
+            client.newCall(req).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        Toast.makeText(context, "No connection: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    val text = response.body?.string().orEmpty()
+                    val ok = response.isSuccessful
+                    val code = response.code
+                    response.close()
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        Toast.makeText(context, if (ok) "Customer linked" else orderErrorText(text, code), Toast.LENGTH_LONG).show()
+                        if (ok) { selectedOrder = null; load() }
+                    }
+                }
+            })
         }
     }
 
@@ -602,6 +630,11 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                             colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
                             modifier = Modifier.weight(1f)
                         ) { Text("📱 SMS Receipt", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    }
+                    if (!hasRealCustomer(customerPhone)) {
+                        OutlinedButton(onClick = { linkOnly = order; selectedOrder = null }, modifier = Modifier.fillMaxWidth()) {
+                            Text("🔗 Link to a saved contact", fontSize = 11.sp)
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
