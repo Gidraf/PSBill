@@ -138,7 +138,7 @@ object StockFeature : FeatureModule() {
                 0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // meter reading first (owner 2026-11-26), then the filter turn, then the tanks
                     item(key = "today_meter") {
-                        TodayMeterCard(api, reload) { id -> items.firstOrNull { it.optString("id") == id }?.let { action = it to "METER" } }
+                        TodayMeterCard(api, reload) { _ -> com.example.psbill.core.OpenRequests.meter.value = true }
                     }
                     if (items.any { it.optString("kind") == "BULK" }) item(key = "filters") { FilterCard(api) }
                     item(key = "restock_all") {
@@ -464,7 +464,7 @@ object StockFeature : FeatureModule() {
                             color = if (done) AjiriwaColors.TextMuted else AjiriwaColors.Warning, fontSize = 12.sp,
                         )
                     }
-                    if (done) OutlinedButton(onClick = { onRead(m.optString("item_id")) }) { Text("Correct") }
+                    if (done) OutlinedButton(onClick = { onRead(m.optString("item_id")) }) { Text("Read again") }
                     else Button(onClick = { onRead(m.optString("item_id")) }) { Text("Read now") }
                 }
             }
@@ -568,7 +568,8 @@ object StockFeature : FeatureModule() {
                 )
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (item.optBoolean("meter_enabled")) AssistChip(onClick = { onAction("METER") }, label = { Text("Meter reading", fontWeight = FontWeight.Bold) })
+                if (item.optBoolean("meter_enabled")) AssistChip(onClick = { com.example.psbill.core.OpenRequests.meter.value = true },
+                    label = { Text("Read the meter", fontWeight = FontWeight.Bold) })
                 AssistChip(onClick = { onAction("RESTOCK") }, label = { Text("Restock") })
                 // bottles / gas: restock or count one product (size) on its own (owner 2026-12-06); water stays whole
                 if (item.optBoolean("can_split") && !attendant) AssistChip(onClick = { onAction("RESTOCK_ONE") }, label = { Text("Restock one product") })

@@ -55,6 +55,7 @@ object StaffAlertNotifier {
             // task to the front and dropped the extra, so taps never opened the screen)
             val open: Intent? = Intent().setClassName(context.packageName, "com.example.psbill.MainActivity")
                 .putExtra(EXTRA_OPEN, screenFor(a.optString("kind")))
+                .putExtra("open_meter", a.optString("kind") in setOf("DAILY_METER", "METER_READING", "METER_READING_NEEDED"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pi = open?.let {
                 PendingIntent.getActivity(context, id.hashCode(), it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

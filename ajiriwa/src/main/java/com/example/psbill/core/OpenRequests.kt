@@ -10,4 +10,6 @@ object OpenRequests {
     val order = MutableStateFlow<String?>(null)
     /** WhatsApp inbox chat (customer id) to open. */
     val waChat = MutableStateFlow<String?>(null)
+    /** Open the meter reading screen now (owner 2026-12-07: read the meter at any time - Tanks button, alert, notification). */
+    val meter = MutableStateFlow(false)
 }

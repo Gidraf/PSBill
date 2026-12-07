@@ -110,6 +110,14 @@ internal fun DailyCheckGate(ctx: ModuleContext) {
         }
     }
     val s = status ?: return
+    // read the meter at any time (Tanks button, the alert bar, a notification): all meters, closable
+    val meterAsked by com.example.psbill.core.OpenRequests.meter.collectAsState()
+    if (meterAsked && s.optJSONArray("meters").objects().isNotEmpty() && !s.optBoolean("blocking")) {
+        DailyCheckScreen(ctx, s, cashOnly = false, allMeters = true,
+            onSaved = { keep(it); com.example.psbill.core.OpenRequests.meter.value = false },
+            onClose = { com.example.psbill.core.OpenRequests.meter.value = false })
+        return
+    }
     if (!s.optBoolean("required")) return
     // owner 2026-11-26: never tolerant, no skip. While the server has not answered, a kept answer whose meter has come
     // due (24 h after its last reading, by the phone clock) locks too; a fresh answer wins over a wrong phone clock.
@@ -190,12 +198,12 @@ private fun niceDay(iso: String): String = runCatching {
 @Composable
 private fun DailyCheckScreen(
     ctx: ModuleContext, status: JSONObject, cashOnly: Boolean,
-    onSaved: (JSONObject) -> Unit, onClose: (() -> Unit)?,
+    onSaved: (JSONObject) -> Unit, onClose: (() -> Unit)?, allMeters: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     BackHandler(enabled = true) { onClose?.invoke() }
-    val meters = remember(status) { status.optJSONArray("meters").objects().filter { !cashOnly && it.optBoolean("due", !it.optBoolean("done")) } }
+    val meters = remember(status) { status.optJSONArray("meters").objects().filter { !cashOnly && (allMeters || it.optBoolean("due", !it.optBoolean("done"))) } }
     val cash = if (cashOnly) status.optJSONObject("cash") else null
     val est = cash?.optJSONObject("estimate")
     // keyed by the day, not the status object: the status refreshes every minute while the attendant is typing
@@ -514,7 +522,7 @@ private fun DesignMeterCard(m: JSONObject, d: JSONObject, last: Double?, onReadi
     val litres = last?.let { (reading - BigDecimal.valueOf(it)).toDouble() * m.optDouble("factor", 1.0) }
     val itemUnit = m.optString("unit").ifBlank { "L" }
     val rim = when (d.optString("body")) {
-        "brass" -> Color(0xFF8A6423); "blue" -> Color(0xFF1E3A8A); else -> Color(0xFF334155)
+        "brass" -> Color(0xFF8A6423); "blue" -> Color(0xFF1E3A8A); "black" -> Color(0xFF111827); else -> Color(0xFF334155)
     }
     val inWindow = if (fracKind == "dial") whole else whole + frac
 

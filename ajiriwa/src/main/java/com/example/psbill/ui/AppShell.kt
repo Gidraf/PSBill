@@ -83,7 +83,10 @@ fun AppShell(
                 navigationIcon = {
                     if (!inBottom && selectedKey != MORE_KEY) IconButton(onClick = { onSelect(MORE_KEY) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = AjiriwaColors.TextPrimary)
-                    } else BrandMark(brandName, size = 36.dp, modifier = Modifier.padding(start = Space.md, end = Space.xs))
+                    } else IconButton(onClick = { onSelect(MORE_KEY) }, modifier = Modifier.padding(start = Space.sm)) {
+                        // the brand letters open More (= the side menu: every screen not on the bottom bar)
+                        BrandMark(brandName, size = 36.dp)
+                    }
                 },
                 actions = { topBarActions() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AjiriwaColors.Canvas, scrolledContainerColor = AjiriwaColors.Surface),

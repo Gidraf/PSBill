@@ -156,6 +156,7 @@ fun AlertsBanner(onOpen: (String) -> Unit) {
     fun go(a: JSONObject) {
         ActivityLog.log("alert_open", detail = JSONObject().put("kind", a.optString("kind")))
         open = false
+        if (a.optString("kind") in setOf("METER_READING", "DAILY_METER", "METER_READING_NEEDED")) com.example.psbill.core.OpenRequests.meter.value = true
         onOpen(lookOf(a.optString("kind")).screen)
     }
     Surface(
