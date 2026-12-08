@@ -802,7 +802,23 @@ object StockFeature : FeatureModule() {
                     }
                 }) { Text(if (saving) "Saving…" else "Save") }
             },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            dismissButton = {
+                Row {
+                    if (action == "FRESH_START" && item.optBoolean("meter_enabled")) TextButton(enabled = !saving, onClick = {
+                        // owner 2026-12-08: nothing to type - the attendant's next reading becomes the new start
+                        saving = true
+                        scope.launch {
+                            runCatching { api.post("/items/${item.getString("id")}/fresh-start", JSONObject().put("next_reading", true).put("note", note)) }
+                                .onSuccess {
+                                    Toast.makeText(context, "The next meter reading starts the books again. The one after it is checked against the orders.", Toast.LENGTH_LONG).show()
+                                    onDone()
+                                }.onFailure { e -> Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+                            saving = false
+                        }
+                    }) { Text("At next reading") }
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                }
+            },
         )
     }
 
