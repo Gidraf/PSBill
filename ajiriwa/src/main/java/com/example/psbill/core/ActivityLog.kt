@@ -31,6 +31,64 @@ object ActivityLog {
     fun init(context: Context) {
         if (app == null) app = context.applicationContext
         Branches.init(context)
+        installCrashHandler()
+    }
+
+    // ── errors: every failed server call and every crash, with what build it was (owner 2026-12-08: the apps are
+    // built per business - white label, owner / attendant, modules - so errors are read per app on the server,
+    // GET /api/v1/admin/app-errors) ──────────────────────────────────────────
+    @Volatile private var crashInstalled = false
+
+    /** Which build this is: version, variant, brand, modules. Added to every error. */
+    fun build(context: Context): JSONObject = JSONObject().apply {
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            put("version", info.versionName ?: "")
+            put("code", if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode
+                        else @Suppress("DEPRECATION") info.versionCode.toLong())
+        }
+        put("package", context.packageName)
+        runCatching { put("variant", AppVariant.name) }
+        runCatching { put("modules", CompiledModules.featureKeys.sorted().joinToString(",")) }
+        runCatching { com.example.psbill.ui.theme.BrandPrefs.name.takeIf { it.isNotBlank() }?.let { put("brand", it) } }
+        put("android", android.os.Build.VERSION.SDK_INT)
+        put("model", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".take(60))
+    }
+
+    /** An error worth seeing on the server (a failed save, a screen that could not load ...). Never throws. */
+    fun error(where: String, message: String?, throwable: Throwable? = null, detail: JSONObject? = null, context: Context? = null) {
+        val ctx = context?.applicationContext ?: app ?: return
+        runCatching {
+            val d = (detail ?: JSONObject()).apply {
+                put("kind", "error")
+                put("where", where.take(80))
+                put("message", (message ?: throwable?.message ?: "").take(1000))
+                throwable?.let { put("type", it.javaClass.name); put("stack", Log.getStackTraceString(it).take(4000)) }
+                put("build", build(ctx))
+            }
+            log("app_error", screen = where.take(60), detail = d, context = ctx)
+        }
+    }
+
+    private fun installCrashHandler() {
+        if (crashInstalled) return
+        crashInstalled = true
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            // written to the outbox before the app dies; uploaded with the next flush after it restarts
+            runCatching {
+                val ctx = app
+                if (ctx != null) log("app_crash", detail = JSONObject().apply {
+                    put("kind", "crash")
+                    put("thread", thread.name.take(60))
+                    put("type", e.javaClass.name)
+                    put("message", (e.message ?: "").take(1000))
+                    put("stack", Log.getStackTraceString(e).take(6000))
+                    put("build", build(ctx))
+                }, context = ctx)
+            }
+            previous?.uncaughtException(thread, e)
+        }
     }
 
     val stream = object : SyncStream {
@@ -124,18 +182,51 @@ object ActivityLog {
     private fun nameFor(method: String, path: String): String =
         NAMES.firstOrNull { it.first.containsMatchIn(path) }?.second ?: "${method.lowercase()}_request"
 
+    /** A failed call (4xx / 5xx) of any method, with the server's own error text. 401 is a sign-in matter, skipped. */
+    private fun logFailure(method: String, path: String, res: Response?, e: Throwable?, ms: Long) {
+        val ctx = app ?: return
+        if (res != null && (res.isSuccessful || res.code == 401 || res.code == 304)) return
+        if (res == null && e == null) return
+        runCatching {
+            val body = res?.let { r -> runCatching { r.peekBody(4096).string() }.getOrNull() }
+            val msg = body?.let { b -> runCatching { JSONObject(b).let { j -> j.optString("error").ifBlank { j.optString("message") } } }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: b.take(300) }
+            log("app_error", detail = JSONObject().apply {
+                put("kind", if (res == null) "network" else "http")
+                put("method", method)
+                put("path", path.take(160))
+                put("status", res?.code ?: 0)
+                put("message", (msg ?: e?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "").take(1000))
+                runCatching { body?.let { JSONObject(it).optString("code").takeIf { c -> c.isNotBlank() }?.let { c -> put("code", c) } } }
+                put("ms", ms)
+                put("build", build(ctx))
+            }, context = ctx)
+        }
+    }
+
     private val interceptor = Interceptor { chain ->
         val req = chain.request()
         val method = req.method
         val path = req.url.encodedPath
         val write = method != "GET" && method != "HEAD"
-        if (!write || SKIP.any { path.contains(it) }) return@Interceptor chain.proceed(req)
+        if (SKIP.any { path.contains(it) }) return@Interceptor chain.proceed(req)
+        if (!write) {
+            val t0 = System.currentTimeMillis()
+            val r = chain.proceed(req)   // offline is normal on a phone: only errors the server gave are kept for reads
+            logFailure(method, path, r, null, System.currentTimeMillis() - t0)
+            return@Interceptor r
+        }
         val started = System.currentTimeMillis()
         var res: Response? = null
+        var failure: Throwable? = null
         try {
             res = chain.proceed(req)
             return@Interceptor res
+        } catch (e: Throwable) {
+            failure = e
+            throw e
         } finally {
+            logFailure(method, path, res, failure, System.currentTimeMillis() - started)
             log(nameFor(method, path), detail = JSONObject().apply {
                 put("method", method)
                 put("path", path.take(160))

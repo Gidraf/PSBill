@@ -303,12 +303,18 @@ private fun DailyCheckScreen(
                         runCatching { DailyApi.send(ctx, body) }.onSuccess { r ->
                             val errs = r.optJSONArray("errors").objects()
                             errors = errs.map { e -> (e.optString("name").takeIf { it.isNotBlank() }?.let { "$it: " } ?: "") + e.optString("error") }
+                            // a refused reading comes back as 200 + errors: kept as an app error (read on the server)
+                            if (errs.isNotEmpty()) ActivityLog.error("daily_check", errors.joinToString(" | "),
+                                detail = JSONObject().put("readings", JSONObject(readings.toMap())).put("confirm", JSONArray(confirm.toList())), context = context)
                             asked = errs.filter { it.optString("code") == "CHECK_READING" }.associate { it.optString("item_id") to readings[it.optString("item_id")] }
                             r.optJSONArray("results").objects().mapNotNull { it.optString("message").takeIf { m -> m.isNotBlank() } }
                                 .joinToString("\n").takeIf { it.isNotBlank() }?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                             ActivityLog.log("daily_check_saved", detail = JSONObject().put("day", status.optString("day")), context = context)
                             r.optJSONObject("status")?.let(onSaved)
-                        }.onFailure { errors = listOf(it.message ?: "Could not save. Check the internet and try again.") }
+                        }.onFailure {
+                            errors = listOf(it.message ?: "Could not save. Check the internet and try again.")
+                            ActivityLog.error("daily_check", it.message, it, context = context)
+                        }
                         saving = false
                     }
             }
