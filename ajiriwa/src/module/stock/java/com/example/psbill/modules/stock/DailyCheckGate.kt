@@ -214,6 +214,11 @@ private fun DailyCheckScreen(
     var cashText by remember(dayKey) { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var errors by remember { mutableStateOf<List<String>>(emptyList()) }
+    // meters the server asked to check (CHECK_READING): the attendant confirms instead of sending it again and again
+    // (2026-12-08 Fortress: the meter kept turning between tries, so every try was a new number and was refused)
+    var asked by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
+    // only the number the server asked about is confirmed; a new number is checked again
+    val toConfirm = asked.filter { (id, r) -> readings[id] == r }.keys
 
     fun last(m: JSONObject) = m.optDouble("last_reading").takeIf { !it.isNaN() }
     // a reading lower than the last one is never sent (the server refuses it too, unless the meter rolled over)
@@ -282,9 +287,7 @@ private fun DailyCheckScreen(
                 }
             }
             errors.forEach { Text(it, color = AjiriwaColors.Danger, fontSize = 13.sp) }
-            Button(
-                enabled = ready && !saving, modifier = Modifier.fillMaxWidth().height(52.dp),
-                onClick = {
+            fun save(confirm: Set<String>) {
                     saving = true
                     scope.launch {
                         val body = JSONObject()
@@ -292,12 +295,15 @@ private fun DailyCheckScreen(
                             meters.forEach { m ->
                                 val id = m.getString("item_id")
                                 put(JSONObject().put("item_id", id).put("reading", readings[id])
+                                    .put("confirm", id in confirm)
                                     .put("client_ref", "daily:${status.optString("day")}:$id:${UUID.randomUUID()}"))
                             }
                         })
                         if (cashOnly && cash != null && cashText.isNotBlank()) body.put("cash", JSONObject().put("day", cash.optString("day")).put("amount", cashText))
                         runCatching { DailyApi.send(ctx, body) }.onSuccess { r ->
-                            errors = r.optJSONArray("errors").objects().map { e -> (e.optString("name").takeIf { it.isNotBlank() }?.let { "$it: " } ?: "") + e.optString("error") }
+                            val errs = r.optJSONArray("errors").objects()
+                            errors = errs.map { e -> (e.optString("name").takeIf { it.isNotBlank() }?.let { "$it: " } ?: "") + e.optString("error") }
+                            asked = errs.filter { it.optString("code") == "CHECK_READING" }.associate { it.optString("item_id") to readings[it.optString("item_id")] }
                             r.optJSONArray("results").objects().mapNotNull { it.optString("message").takeIf { m -> m.isNotBlank() } }
                                 .joinToString("\n").takeIf { it.isNotBlank() }?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                             ActivityLog.log("daily_check_saved", detail = JSONObject().put("day", status.optString("day")), context = context)
@@ -305,7 +311,17 @@ private fun DailyCheckScreen(
                         }.onFailure { errors = listOf(it.message ?: "Could not save. Check the internet and try again.") }
                         saving = false
                     }
-                },
+            }
+            if (toConfirm.isNotEmpty() && !cashOnly) {
+                Button(
+                    enabled = ready && !saving, modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
+                    onClick = { save(toConfirm) },
+                ) { Text(if (saving) "Saving..." else "I checked: the reading is right - save it", fontSize = 15.sp) }
+            }
+            Button(
+                enabled = ready && !saving, modifier = Modifier.fillMaxWidth().height(52.dp),
+                onClick = { save(emptySet()) },
             ) { Text(if (saving) "Saving..." else if (cashOnly) "Save cash count" else "Save and continue", fontSize = 16.sp) }
             if (!ready) Text(
                 when {
@@ -640,7 +656,7 @@ private fun DesignMeterCard(m: JSONObject, d: JSONObject, last: Double?, onReadi
                     impossibleReason(l, m.optString("last_at"), m.optJSONObject("check"))?.let { why ->
                         Text("${"%,.0f".format(l)} $itemUnit looks too much. $why Check every number again" +
                             (if (fracKind == "dial") " - each red dial is ten times smaller than the one before" else "") +
-                            ". If it is right, save it and save the same reading again to confirm.",
+                            ". If it is right, save it and tap \"the reading is right\".",
                             color = Color(0xFFB45309), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
