@@ -43,6 +43,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -80,6 +82,17 @@ private object DailyApi {
     fun url(ctx: ModuleContext) = "${ctx.baseUrl}/api/v1/stock/${ctx.partnerId}/daily-check"
     suspend fun status(ctx: ModuleContext) = call(ctx, Request.Builder().url(url(ctx)))
     suspend fun send(ctx: ModuleContext, body: JSONObject) = call(ctx, Request.Builder().url(url(ctx)).post(body.toString().toRequestBody(json)))
+
+    /** The readings + the meter photos: `data` (the same JSON), `photo_<item>` as taken, `crop_<item>` the window. */
+    suspend fun sendWithPhotos(ctx: ModuleContext, body: JSONObject, shots: Map<String, MeterShot>) = call(ctx,
+        Request.Builder().url(url(ctx)).post(MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+            addFormDataPart("data", body.toString())
+            val jpeg = "image/jpeg".toMediaType()
+            shots.forEach { (id, shot) ->
+                addFormDataPart("photo_$id", shot.photo.name, shot.photo.asRequestBody(jpeg))
+                shot.crop?.takeIf { it.exists() }?.let { addFormDataPart("crop_$id", it.name, it.asRequestBody(jpeg)) }
+            }
+        }.build()))
 }
 
 private const val PREFS = "daily_check"
@@ -219,6 +232,14 @@ private fun DailyCheckScreen(
     var asked by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     // only the number the server asked about is confirmed; a new number is checked again
     val toConfirm = asked.filter { (id, r) -> readings[id] == r }.keys
+    // meter photos (owner 2026-12-10): the scanner's photo per meter; required by the business, for a reading that
+    // starts the books again, or when the server says the reading does not add up (PHOTO_NEEDED)
+    val photoMode = status.optString("photo_mode", "ask")
+    val shots = remember(dayKey) { mutableStateMapOf<String, MeterShot>() }
+    var photoAsked by remember(dayKey) { mutableStateOf<Set<String>>(emptySet()) }
+    var scanning by remember { mutableStateOf<JSONObject?>(null) }
+    fun needsPhoto(m: JSONObject) = photoMode != "off" &&
+        (photoMode == "required" || m.optBoolean("starts_books") || m.optString("item_id") in photoAsked)
 
     fun last(m: JSONObject) = m.optDouble("last_reading").takeIf { !it.isNaN() }
     // a reading lower than the last one is never sent (the server refuses it too, unless the meter rolled over)
@@ -233,7 +254,8 @@ private fun DailyCheckScreen(
         r == null || m in lower || (l != null && r.compareTo(l) == 0 && notMoved[m.getString("item_id")] != true)
     }
     val cashMissing = cashOnly && cashText.toDoubleOrNull() == null
-    val ready = missing.isEmpty() && !cashMissing
+    val noPhoto = meters.filter { needsPhoto(it) && shots[it.getString("item_id")] == null }
+    val ready = missing.isEmpty() && !cashMissing && noPhoto.isEmpty()
 
     Box(
         Modifier.fillMaxSize().background(AjiriwaColors.Canvas)
@@ -253,6 +275,7 @@ private fun DailyCheckScreen(
             meters.forEach { m ->
                 val id = m.getString("item_id")
                 MeterCard(m, onReading = { readings[id] = it }, notMoved = notMoved[id] == true, onNotMoved = { notMoved[id] = it })
+                if (photoMode != "off") MeterPhotoRow(m, shots[id], readings[id], needsPhoto(m), id in photoAsked) { scanning = m }
             }
             if (cash != null) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AjiriwaColors.Surface).padding(14.dp),
@@ -295,18 +318,23 @@ private fun DailyCheckScreen(
                             meters.forEach { m ->
                                 val id = m.getString("item_id")
                                 put(JSONObject().put("item_id", id).put("reading", readings[id])
-                                    .put("confirm", id in confirm)
+                                    .put("confirm", id in confirm).put("app_read", shots[id]?.read ?: JSONObject.NULL)
                                     .put("client_ref", "daily:${status.optString("day")}:$id:${UUID.randomUUID()}"))
                             }
                         })
                         if (cashOnly && cash != null && cashText.isNotBlank()) body.put("cash", JSONObject().put("day", cash.optString("day")).put("amount", cashText))
-                        runCatching { DailyApi.send(ctx, body) }.onSuccess { r ->
+                        // this app takes meter photos: a reading that does not add up is saved with one, not confirmed
+                        if (!cashOnly) body.put("can_photo", true)
+                        val withPhotos = shots.filterKeys { id -> meters.any { it.getString("item_id") == id } }
+                        runCatching { if (withPhotos.isEmpty()) DailyApi.send(ctx, body) else DailyApi.sendWithPhotos(ctx, body, withPhotos) }.onSuccess { r ->
                             val errs = r.optJSONArray("errors").objects()
                             errors = errs.map { e -> (e.optString("name").takeIf { it.isNotBlank() }?.let { "$it: " } ?: "") + e.optString("error") }
                             // a refused reading comes back as 200 + errors: kept as an app error (read on the server)
                             if (errs.isNotEmpty()) ActivityLog.error("daily_check", errors.joinToString(" | "),
                                 detail = JSONObject().put("readings", JSONObject(readings.toMap())).put("confirm", JSONArray(confirm.toList())), context = context)
                             asked = errs.filter { it.optString("code") == "CHECK_READING" }.associate { it.optString("item_id") to readings[it.optString("item_id")] }
+                            photoAsked = photoAsked + errs.filter { it.optString("code") in setOf("PHOTO_NEEDED", "PHOTO_REQUIRED") }
+                                .map { it.optString("item_id") }
                             r.optJSONArray("results").objects().mapNotNull { it.optString("message").takeIf { m -> m.isNotBlank() } }
                                 .joinToString("\n").takeIf { it.isNotBlank() }?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                             ActivityLog.log("daily_check_saved", detail = JSONObject().put("day", status.optString("day")), context = context)
@@ -333,11 +361,46 @@ private fun DailyCheckScreen(
                 when {
                     lower.isNotEmpty() -> "${lower.joinToString { it.optString("name") }}: the reading is lower than the last one. Check every number."
                     missing.isNotEmpty() -> "Set the meter for ${missing.joinToString { it.optString("name") }}."
+                    noPhoto.isNotEmpty() -> "Take a photo of the meter for ${noPhoto.joinToString { it.optString("name") }}."
                     else -> "Enter the cash counted."
                 }, color = AjiriwaColors.TextMuted, fontSize = 12.sp,
             )
             if (onClose != null) TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Not now") }
         }
+        scanning?.let { m ->
+            MeterScanner(m.optString("name"), onShot = { shot ->
+                shots[m.getString("item_id")] = shot
+                scanning = null
+            }, onClose = { scanning = null })
+        }
+    }
+}
+
+/** The meter's photo: take / retake, the picture, and what the camera read next to the reading set on the dials. */
+@Composable
+private fun MeterPhotoRow(m: JSONObject, shot: MeterShot?, reading: String?, required: Boolean, asked: Boolean, onTake: () -> Unit) {
+    val design = m.optJSONObject("design")
+    val seen = meterValue(shot?.read, design?.optInt("whole") ?: 0, design?.optInt("frac") ?: 0)
+    val set = reading?.toBigDecimalOrNull()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AjiriwaColors.Surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (asked) Text("This reading does not add up. Look at the numbers again; if it is right, take a photo of the meter to save it.",
+            color = AjiriwaColors.Danger, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (shot != null) coil.compose.AsyncImage(model = shot.crop ?: shot.photo, contentDescription = "Meter photo",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.size(width = 120.dp, height = 72.dp).clip(RoundedCornerShape(10.dp)))
+            Column(Modifier.weight(1f)) {
+                Text(if (shot != null) "Meter photo taken" else if (required) "Meter photo (needed)" else "Meter photo",
+                    color = if (shot == null && required) AjiriwaColors.Danger else AjiriwaColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                if (shot?.read != null) Text("Camera read: ${seen?.toPlainString() ?: shot.read}", color = AjiriwaColors.TextSecondary,
+                    fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            }
+            OutlinedButton(onClick = onTake) { Text(if (shot != null) "Retake" else "Take photo") }
+        }
+        if (seen != null && set != null && seen.compareTo(set) != 0) Text(
+            "The camera read ${seen.toPlainString()} but the dials say ${set.toPlainString()}. Check every number.",
+            color = Color(0xFFB45309), fontSize = 12.sp)
     }
 }
 

@@ -283,6 +283,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.3.1")
     implementation("androidx.camera:camera-view:1.3.1")
     implementation("com.google.mlkit:barcode-scanning:17.2.0")
+    // the meter scanner (stock): finds the meter's number window on the phone, offline (model bundled in the APK)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("com.google.android.gms:play-services-location:21.3.0")
     // shared UI (shell, board, kit, meters) uses the extended icons in every build, not only with properties
     implementation("androidx.compose.material:material-icons-extended")
