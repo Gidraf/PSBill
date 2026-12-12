@@ -71,7 +71,7 @@ object AppModules {
     /** Each shop / business line: its phones, attendants, SMS + calls per phone (web: Phones & Sync -> By business). */
     val businessesNav = NavModule("businesses", "Businesses", Icons.Filled.Store, order = 94)
     /** Every shop side by side (web: All shops). */
-    val shopsNav = NavModule("shops", "All shops", Icons.Filled.Storefront, order = -1)
+    val shopsNav = NavModule("shops", "All shops", Icons.Filled.Store, order = -1)
     val photosNav = NavModule("photos", "Logo & photos", Icons.Filled.PhotoLibrary, order = 101)
     val rolesNav = NavModule("roles", "Roles", Icons.Filled.AdminPanelSettings, order = 102)
     val setupNav = NavModule("setup", "Shop setup", Icons.Filled.Checklist, order = 103)
