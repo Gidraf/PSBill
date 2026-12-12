@@ -345,6 +345,10 @@ private fun SalesTab(ctx: ModuleContext, board: Resource) {
                 week.s("best_day").takeIf { it.isNotBlank() }?.let { KeyValue("Best day", Fmt.day(it)) }
             }
         }
+        if (ctx.isOwner) item {
+            ListRow("Download sales report", subtitle = "Excel with taxes worked out, PDF or CSV",
+                onClick = { ctx.navigateTo("reports") }, trailing = { Icon(Icons.Filled.Download, null, tint = AjiriwaColors.TextSecondary) })
+        }
         val open = s.arr("open_orders")
         if (open.isNotEmpty()) {
             // collapsed (owner 2026-12-12: no long cards on Today): the count, tap Show for the list

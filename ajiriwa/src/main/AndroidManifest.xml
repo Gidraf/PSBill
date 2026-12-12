@@ -104,6 +104,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- downloaded reports (ui/screens/ReportsScreen.kt): shared / opened from the app's cache -->
+        <provider
+            android:name="com.example.psbill.core.ReportFileProvider"
+            android:authorities="${applicationId}.reports"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/report_paths" />
+        </provider>
     </application>
 
 </manifest>

@@ -1,0 +1,195 @@
+package com.example.psbill.ui.screens
+
+import android.app.DatePickerDialog
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.example.psbill.core.ActivityLog
+import com.example.psbill.core.ModuleContext
+import com.example.psbill.ui.components.*
+import com.example.psbill.ui.theme.AjiriwaColors
+import com.example.psbill.ui.theme.Space
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+
+// ── Reports & downloads (GET /api/v1/stock/<pid>/reports/sales/export, CVPAP sales_export.py) ──────────────────
+
+/** The sales report as a file (owner 2026-12-12): Excel (orders, payments, expenses + an Analytics sheet with VAT,
+ *  TOT and net already worked out), a PDF summary or CSV orders, for the shop picked in the top bar (X-Branch-Id is
+ *  added by the branch interceptor). Downloaded to the app's cache, then opened or shared (WhatsApp, email, Drive). */
+@Composable
+fun ReportsScreen(ctx: ModuleContext) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        SalesDownloadCard(ctx)
+    }
+}
+
+private val NAIROBI: TimeZone = TimeZone.getTimeZone("Africa/Nairobi")
+private fun ymd(c: Calendar): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = NAIROBI }.format(c.time)
+private fun nowNairobi(): Calendar = Calendar.getInstance(NAIROBI)
+
+/** (from, to) Nairobi days, both included, for a preset key. */
+internal fun presetRange(key: String): Pair<String, String> {
+    val to = nowNairobi()
+    val from = nowNairobi()
+    when (key) {
+        "today" -> Unit
+        "yesterday" -> { to.add(Calendar.DAY_OF_YEAR, -1); from.add(Calendar.DAY_OF_YEAR, -1) }
+        "7d" -> from.add(Calendar.DAY_OF_YEAR, -6)
+        "month" -> from.set(Calendar.DAY_OF_MONTH, 1)
+        "last_month" -> {
+            from.add(Calendar.MONTH, -1); from.set(Calendar.DAY_OF_MONTH, 1)
+            to.set(Calendar.DAY_OF_MONTH, 1); to.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        "year" -> from.set(Calendar.DAY_OF_YEAR, 1)
+    }
+    return ymd(from) to ymd(to)
+}
+
+private data class Fmt3(val key: String, val label: String, val mime: String, val hint: String)
+
+private val FORMATS = listOf(
+    Fmt3("xlsx", "Excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Orders, payments, expenses + Analytics: VAT, TOT, net, per day and product. Change a rate, it recalculates."),
+    Fmt3("pdf", "PDF", "application/pdf", "A short summary to print or send"),
+    Fmt3("csv", "CSV", "text/csv", "Plain order rows for any other program"),
+)
+
+@Composable
+fun SalesDownloadCard(ctx: ModuleContext) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var preset by rememberSaveable { mutableStateOf("7d") }
+    var from by rememberSaveable { mutableStateOf(presetRange("7d").first) }
+    var to by rememberSaveable { mutableStateOf(presetRange("7d").second) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var last by remember { mutableStateOf<Pair<File, String>?>(null) }
+
+    fun pick(current: String, onPicked: (String) -> Unit) {
+        val c = nowNairobi()
+        runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = NAIROBI }.parse(current) }.getOrNull()?.let { c.time = it }
+        DatePickerDialog(context, { _, y, m, d ->
+            onPicked(String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d))
+            preset = "custom"
+        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
+    }
+
+    AppCard {
+        SectionHeader("Download sales report", subtitle = "Same numbers as the web: cancelled, failed and 'Before joining' orders are listed but not counted.")
+        ChipTabs(listOf("today" to "Today", "yesterday" to "Yesterday", "7d" to "7 days", "month" to "This month",
+            "last_month" to "Last month", "year" to "This year"), preset, { k ->
+            preset = k; val r = presetRange(k); from = r.first; to = r.second
+        })
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { pick(from) { from = it } }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Filled.DateRange, null); Spacer(Modifier.width(Space.xs)); Text("From $from")
+            }
+            OutlinedButton(onClick = { pick(to) { to = it } }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Filled.DateRange, null); Spacer(Modifier.width(Space.xs)); Text("To $to")
+            }
+        }
+        Spacer(Modifier.height(Space.sm))
+        FORMATS.forEach { f ->
+            Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(f.label, style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
+                    Text(f.hint, style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                }
+                Spacer(Modifier.width(Space.sm))
+                Button(enabled = busy == null, onClick = {
+                    busy = f.key; error = null
+                    scope.launch {
+                        try {
+                            val file = downloadReport(context, ctx, from, to, f.key)
+                            last = file to f.mime
+                            share(context, file, f.mime)
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not download the report"
+                        } finally { busy = null }
+                    }
+                }) {
+                    if (busy == f.key) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = Space.xxs, color = AjiriwaColors.TextPrimary)
+                    else { Icon(Icons.Filled.Download, null); Spacer(Modifier.width(Space.xs)); Text("Get") }
+                }
+            }
+        }
+        error?.let { Spacer(Modifier.height(Space.sm)); Banner("Download failed", it, Tone.Bad) }
+        last?.let { (file, mime) ->
+            Spacer(Modifier.height(Space.sm))
+            Banner("Saved ${file.name}", "Open it, or share it to WhatsApp, email or Drive.", Tone.Good)
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.padding(top = Space.sm)) {
+                OutlinedButton(onClick = { open(context, file, mime) }, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null); Spacer(Modifier.width(Space.xs)); Text("Open")
+                }
+                OutlinedButton(onClick = { share(context, file, mime) }, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.Share, null); Spacer(Modifier.width(Space.xs)); Text("Share")
+                }
+            }
+        }
+    }
+}
+
+private suspend fun downloadReport(context: Context, ctx: ModuleContext, from: String, to: String, fmt: String): File =
+    withContext(Dispatchers.IO) {
+        val url = "${ctx.baseUrl}/api/v1/stock/${ctx.partnerId}/reports/sales/export?from=$from&to=$to&format=$fmt"
+        val client = ActivityLog.client.newBuilder().readTimeout(120, TimeUnit.SECONDS).callTimeout(150, TimeUnit.SECONDS).build()
+        client.newCall(Request.Builder().url(url).headers(ctx.headers()).build()).execute().use { r ->
+            if (!r.isSuccessful) {
+                val text = r.body?.string().orEmpty()
+                val msg = runCatching { JSONObject(text).optString("error") }.getOrNull()?.takeIf { it.isNotBlank() }
+                throw IllegalStateException(when (r.code) { 403 -> "Only the owner can download the sales report."; else -> msg ?: "Could not make the report (${r.code})" })
+            }
+            val name = (r.header("X-Filename") ?: "sales-$from-to-$to.$fmt").replace(Regex("[^A-Za-z0-9._-]"), "-")
+            val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 7L * 86_400_000 }?.forEach { it.delete() }
+            val out = File(dir, name)
+            r.body?.byteStream()?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: throw IllegalStateException("Empty file")
+            out
+        }
+    }
+
+private fun uriOf(context: Context, file: File) = FileProvider.getUriForFile(context, "${context.packageName}.reports", file)
+
+private fun share(context: Context, file: File, mime: String) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uriOf(context, file))
+        putExtra(Intent.EXTRA_SUBJECT, file.nameWithoutExtension.replace('-', ' '))
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, "Share the report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+private fun open(context: Context, file: File, mime: String) {
+    val view = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uriOf(context, file), mime)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(view) }.onFailure {
+        Toast.makeText(context, "No app on this phone opens this file - use Share", Toast.LENGTH_LONG).show()
+    }
+}

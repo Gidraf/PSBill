@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -65,6 +66,8 @@ object AppModules {
     val boardNav = NavModule("board", "Day board", Icons.Filled.Route, order = 12)
     val inboxNav = NavModule("inbox", "WhatsApp", Icons.AutoMirrored.Filled.Chat, order = 32)
     val usageNav = NavModule("usage", "Usage & airtime", Icons.Filled.Bolt, order = 96)
+    /** Sales report downloads: Excel / PDF / CSV (owner 2026-12-12). */
+    val reportsNav = NavModule("reports", "Reports & downloads", Icons.Filled.Download, order = 13)
     val staffNav = NavModule("staff", "Staff logins", Icons.Filled.Group, order = 98)
     val billingNav = NavModule("billing", "Billing & tokens", Icons.Filled.AccountBalanceWallet, order = 99)
     val businessNav = NavModule("business", "Business settings", Icons.Filled.Tune, order = 100)
@@ -81,11 +84,11 @@ object AppModules {
     /** A water shop gets the water menu (owner 2026-12-06: Fortress opened on Arcade): only these screens, whatever
      *  other modules the account carries, and Orders / Tanks / Customers always (their modules are added). */
     val waterKeys = setOf("today", "board", "orders", "stock", "customers", "catalogue", "sms", "inbox", "device_sync",
-        "apps", "usage", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup")
+        "apps", "usage", "reports", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup")
     val waterModules = setOf("orders", "inventory", "customers")
 
     /** Screens only the owner opens (money, staff, settings); attendants never see them. */
-    val ownerOnlyKeys = setOf("today", "usage", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup")
+    val ownerOnlyKeys = setOf("today", "usage", "reports", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup")
 
     /** Every nav item compiled into this build, in drawer order. */
     val partnerNav: List<NavModule>
@@ -93,7 +96,7 @@ object AppModules {
             builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav +
             // Phone apps = launcher mode + PhoneLock of the BUSINESS phone; never on an owner's personal phone
             (if (AppVariant.isOwner) emptyList() else listOf(appsNav)) +
-            listOf(todayNav, boardNav, inboxNav, usageNav, staffNav, billingNav, businessNav, businessesNav, shopsNav, photosNav, rolesNav, setupNav))
+            listOf(todayNav, boardNav, inboxNav, usageNav, reportsNav, staffNav, billingNav, businessNav, businessesNav, shopsNav, photosNav, rolesNav, setupNav))
             .sortedBy { it.order }
 
     /**
