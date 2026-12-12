@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.example.psbill.core.*
@@ -48,12 +49,16 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
                         val b = h.obj("before")
                         "\n${Fmt.dateTime(h.s("at"))}: storage ${b?.d("storage")?.let { Fmt.num(it) } ?: "-"} -> ${Fmt.num(h.d("storage"))} $unit, " +
                             "ready ${b?.d("ready")?.let { Fmt.num(it) } ?: "-"} -> ${Fmt.num(h.d("ready"))} $unit" +
-                            (h.d("reading")?.let { ", meter ${b?.d("reading")?.let { x -> Fmt.num(x, 4) } ?: "-"} -> ${Fmt.num(it, 4)}" } ?: "")
+                            (h.d("reading")?.let { ", meter ${b?.d("reading")?.let { x -> Fmt.num(x, 4) } ?: "-"} -> ${Fmt.num(it, 4)}" } ?: "") +
+                            (h.s("reason_label").takeIf { it.isNotBlank() && it != "null" }?.let { " · why: $it" } ?: "") +
+                            (h.s("note").takeIf { it.isNotBlank() && it != "null" }?.let { " ($it)" } ?: "")
                     },
                 Tone.Warn, action = "Back to current") { archived = false }
         } else if (freshAt != null) item {
-            Banner("Counting from the fresh start on ${Fmt.dateTime(freshAt)}",
-                "Readings before it are archived for audits.", Tone.Info, action = "Archived readings") { archived = true }
+            // owner 2026-12-12: every fresh start has a reason; the readings before it stay in the list (greyed)
+            val why = r.arr("fresh_starts").lastOrNull()?.s("reason_label")?.takeIf { it.isNotBlank() && it != "null" }
+            Banner("Counting from the fresh start on ${Fmt.dateTime(freshAt)}" + (why?.let { " · $it" } ?: ""),
+                "Readings before it stay below (greyed), not counted in the accuracy.", Tone.Info, action = "Archived readings") { archived = true }
         }
         // water products that take no water: the meter shows their water as unaccounted (owner 2026-12-06)
         val bad = links.data?.let { it.arr("missing") + it.arr("wrong") }.orEmpty()
@@ -119,7 +124,9 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
         if (periods.isEmpty()) item { EmptyNote("No readings yet", "Readings from the daily meter check show here.") }
         items(periods, key = { it.s("id") }) { p ->
             val gap = p.d("unaccounted_litres")
-            AppCard(onClick = { if (!p.b("baseline")) open = p.s("id") }) {
+            val fresh = p.s("fresh_start").takeIf { it.isNotBlank() && it != "null" }
+            AppCard(onClick = { if (!p.b("baseline")) open = p.s("id") },
+                modifier = if (p.b("archived") && !archived) Modifier.alpha(0.55f) else Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${p.d("prev_reading")?.let { Fmt.num(it, 2) } ?: "—"} → ${Fmt.num(p.d("reading"), 2)}",
@@ -128,6 +135,7 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
                             style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
                     }
                     when {
+                        fresh != null -> Tag("Started fresh", AjiriwaColors.Primary)
                         p.b("archived") && p.b("baseline") -> Tag("Archived · first", AjiriwaColors.TextMuted)
                         p.b("baseline") -> Tag(if (freshAt != null && !archived) "Fresh start" else "First reading", AjiriwaColors.TextMuted)
                         gap == null -> {}
@@ -136,6 +144,7 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
                         else -> Tag("${Fmt.litres(-gap, unit)} over", AjiriwaColors.Warning)
                     }
                 }
+                fresh?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.Primary) }
                 // photo first (owner 2026-12-12): what the AI read, the photo, what was saved, the range allowed
                 val ai = p.optJSONObject("ai_read")
                 if (ai != null || p.s("photo_url").isNotBlank()) {
