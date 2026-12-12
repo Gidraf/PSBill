@@ -26,15 +26,31 @@ import org.json.JSONObject
 
 // ── Usage & airtime (GET /api/v1/mobile/<pid>/usage) ────────────────────────
 
-/** Running costs read from the phones' SMS: electricity tokens, airtime, bundles, internet, SMS + call minutes. */
+/** Running costs read from the phones' SMS: electricity tokens, airtime, bundles, internet, SMS + call minutes,
+ *  the ESTIMATED airtime used and Ajiriwa tokens; "Per customer" = SMS / call minutes / airtime per customer
+ *  (GET /api/v1/mobile/<pid>/usage/customers). Same numbers as the web Usage page (Nairobi weeks / months). */
 @Composable
 fun UsageScreen(ctx: ModuleContext) {
     val api = remember(ctx.server, ctx.partnerId) { Api(ctx) }
     var period by rememberSaveable { mutableStateOf("day") }
-    val res = rememberResource(api, "/api/v1/mobile/${ctx.partnerId}/usage?period=$period")
+    var view by rememberSaveable { mutableStateOf("business") }
     Column(Modifier.fillMaxSize()) {
-        ChipTabs(listOf("day" to "Per day", "week" to "Per week", "month" to "Per month"), period, { period = it })
-        Box(Modifier.weight(1f)) {
+        ChipTabs(listOf("business" to "Business", "customers" to "Per customer"), view, { view = it })
+        ChipTabs(if (view == "customers") listOf("week" to "Per week", "month" to "Per month")
+                 else listOf("day" to "Per day", "week" to "Per week", "month" to "Per month"), period, { period = it })
+        if (view == "customers") {
+            Box(Modifier.weight(1f)) { CustomerUsageList(api, ctx, if (period == "day") "week" else period) }
+        } else Box(Modifier.weight(1f)) {
+            BusinessUsageList(api, ctx, period)
+        }
+    }
+}
+
+@Composable
+private fun BusinessUsageList(api: Api, ctx: ModuleContext, period: String) {
+    val res = rememberResource(api, "/api/v1/mobile/${ctx.partnerId}/usage?period=$period")
+    Box(Modifier.fillMaxSize()) {
+        run {
             ResourceList(res) { u ->
                 val t = u.obj("totals")
                 item {
@@ -49,7 +65,28 @@ fun UsageScreen(ctx: ModuleContext) {
                             KpiCard("Bundles", Fmt.kes(t.obj("bundles").d("spent")), Modifier.weight(1f).fillMaxHeight(),
                                 hint = "${Fmt.num(t.obj("bundles").d("data_mb"))} MB · ${Fmt.num(t.obj("bundles").d("sms"))} SMS", icon = Icons.Filled.Wifi, accent = AjiriwaColors.Series[1])
                             KpiCard("SMS sent", Fmt.num(t.obj("sms").d("sent")), Modifier.weight(1f).fillMaxHeight(),
-                                hint = "${t.obj("sms").i("failed")} failed · ${t.obj("calls").i("out_minutes")} call min", icon = Icons.Filled.Sms, accent = AjiriwaColors.Series[2])
+                                hint = "${t.obj("sms").i("failed")} failed · ${Fmt.num(t.obj("calls").d("out_minutes"))} call min", icon = Icons.Filled.Sms, accent = AjiriwaColors.Series[2])
+                        }
+                        t.obj("airtime_used")?.let { a ->
+                            KpiRow {
+                                KpiCard("Airtime used (est.)", Fmt.kes(a.d("total_kes")), Modifier.weight(1f).fillMaxHeight(),
+                                    hint = "SMS ${Fmt.kes(a.d("sms_kes"))} · calls ${Fmt.kes(a.d("call_kes"))}", icon = Icons.Filled.Call, accent = AjiriwaColors.Series[0])
+                                KpiCard("Ajiriwa tokens used", Fmt.num(t.obj("tokens").d("used")), Modifier.weight(1f).fillMaxHeight(),
+                                    hint = "bought ${Fmt.num(t.obj("tokens").d("bought"))}", icon = Icons.Filled.Toll, accent = AjiriwaColors.Series[1])
+                            }
+                        }
+                        u.obj("rates")?.let { r ->
+                            Text("Estimate: KES ${Fmt.num(r.d("sms_kes"), 2)} per SMS part sent + KES ${Fmt.num(r.d("call_kes_per_min"), 2)} per minute of answered outgoing calls. Change the prices in Settings.",
+                                style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                        }
+                    }
+                }
+                if (buckets(u).isNotEmpty()) item {
+                    AppCard {
+                        SectionHeader("Per ${if (period == "day") "day" else period}", subtitle = "SMS · call min out · airtime used (est.) · tokens")
+                        buckets(u).reversed().take(14).forEach { b ->
+                            KeyValue(b.s("key"), "${Fmt.num(b.obj("sms").d("sent"))} SMS · ${Fmt.num(b.obj("calls").d("out_minutes"))} min · " +
+                                "${Fmt.kes(b.obj("airtime_used").d("total_kes"))} · ${Fmt.num(b.obj("tokens").d("used"))} tok")
                         }
                     }
                 }
@@ -88,6 +125,47 @@ fun UsageScreen(ctx: ModuleContext) {
                         KeyValue("Sent", Fmt.kes(m.d("sent")))
                         KeyValue("Withdrawn", Fmt.kes(m.d("withdrawn")))
                     }
+                }
+            }
+        }
+    }
+}
+
+private fun buckets(u: JSONObject): List<JSONObject> = u.arr("buckets")
+
+/** SMS sent, call minutes and the estimated airtime per customer (the selected weeks / months). */
+@Composable
+private fun CustomerUsageList(api: Api, ctx: ModuleContext, period: String) {
+    val res = rememberResource(api, "/api/v1/mobile/${ctx.partnerId}/usage/customers?period=$period")
+    var open by remember { mutableStateOf<String?>(null) }
+    ResourceList(res) { u ->
+        val t = u.obj("totals")
+        item {
+            KpiRow {
+                KpiCard("Airtime (est.)", Fmt.kes(t.obj("airtime").d("total_kes")), Modifier.weight(1f).fillMaxHeight(),
+                    hint = "${Fmt.num(t.d("customers"))} customers · ${u.s("from")} to ${u.s("to")}", icon = Icons.Filled.Call)
+                KpiCard("SMS · minutes", "${Fmt.num(t.d("sms_sent"))} · ${Fmt.num(t.d("out_minutes"))}", Modifier.weight(1f).fillMaxHeight(),
+                    hint = "${Fmt.num(t.d("sms_parts"))} SMS parts · ${Fmt.num(t.d("in_minutes"))} min in", icon = Icons.Filled.Sms, accent = AjiriwaColors.Series[2])
+            }
+        }
+        val rows = u.arr("customers")
+        if (rows.isEmpty()) item { EmptyState(title = "No SMS or calls", message = "No SMS or calls with customers in this period.") }
+        else item {
+            AppCard(padding = 0.dp) {
+                rows.take(150).forEachIndexed { i, c ->
+                    val key = c.s("key")
+                    ListRow(c.s("name").ifBlank { "Not saved" },
+                        subtitle = "${c.i("sms_sent")} SMS · ${Fmt.num(c.d("out_minutes"), 1)} min out · ${Fmt.num(c.d("in_minutes"), 1)} min in" +
+                            (if (c.i("missed") > 0) " · ${c.i("missed")} missed" else ""),
+                        meta = c.s("phone"),
+                        trailing = { Text(Fmt.kes(c.obj("airtime").d("total_kes")), style = MaterialTheme.typography.titleSmall) },
+                        onClick = { open = if (open == key) null else key })
+                    if (open == key) Column(Modifier.padding(horizontal = Space.lg, vertical = Space.sm)) {
+                        c.arr("periods").forEach { p ->
+                            KeyValue(p.s("key"), "${p.i("sms_sent")} SMS · ${Fmt.num(p.d("out_minutes"), 1)} min · ${Fmt.kes(p.d("airtime_kes"))}")
+                        }
+                    }
+                    if (i < minOf(rows.size, 150) - 1) RowDivider()
                 }
             }
         }

@@ -28,7 +28,9 @@ fun DashboardScreen(ctx: ModuleContext) {
                 Text("${Fmt.day(from)} - ${Fmt.day(to)}", style = MaterialTheme.typography.labelMedium, color = AjiriwaColors.TextSecondary)
                 KpiRow {
                     KpiCard("Orders", Fmt.num(a.d("total_orders")), Modifier.weight(1f).fillMaxHeight(), hint = "not cancelled", icon = Icons.Filled.ShoppingCart, onClick = { ctx.navigateTo("orders") })
-                    KpiCard("Revenue", Fmt.kesShort(a.d("total_revenue")), Modifier.weight(1f).fillMaxHeight(), hint = "delivered or paid", icon = Icons.Filled.Payments, accent = AjiriwaColors.Success)
+                    KpiCard("Sales", Fmt.kesShort(a.d("total_revenue")), Modifier.weight(1f).fillMaxHeight(),
+                        hint = a.d("paid_revenue")?.let { "not cancelled · paid ${Fmt.kesShort(it)}" } ?: "not cancelled",
+                        icon = Icons.Filled.Payments, accent = AjiriwaColors.Success)
                 }
                 KpiRow {
                     KpiCard("Customers", Fmt.num(a.d("total_customers")), Modifier.weight(1f).fillMaxHeight(), hint = "people who bought",
