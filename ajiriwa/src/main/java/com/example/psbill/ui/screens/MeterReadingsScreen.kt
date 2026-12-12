@@ -31,6 +31,7 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
     var archived by remember { mutableStateOf(false) }   // readings before the tank's fresh start (audits)
     val res = rememberResource(api, "/api/v1/stock/${ctx.partnerId}/meter-readings?days=30" + if (archived) "&archived=1" else "")
     var open by remember { mutableStateOf<String?>(null) }
+    var fix by remember { mutableStateOf<String?>(null) }   // owner: correct a reading (MeterFix.kt)
     var showOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -179,10 +180,17 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
             if (d == null) Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
                 if (p.loading) CircularProgressIndicator() else Text(p.error ?: "", color = AjiriwaColors.Danger)
             } else LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(Space.lg)) {
+                if (!ctx.isAttendant) item {
+                    OutlinedButton(onClick = { fix = id; open = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Correct this reading")
+                    }
+                    Spacer(Modifier.height(Space.md))
+                }
                 item { PeriodDetail(d) }
             }
         }
     }
+    fix?.let { id -> MeterFixSheet(ctx, id, onDone = { res.reload() }, onDismiss = { fix = null }) }
 }
 
 @Composable
