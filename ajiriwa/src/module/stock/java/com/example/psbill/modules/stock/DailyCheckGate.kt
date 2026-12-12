@@ -62,8 +62,8 @@ import kotlin.math.sin
  * whole m3, four red dials x0.1 / x0.01 / x0.001 / x0.0001 m3 (100 L, 10 L, 1 L, 0.1 L): tap the number the red
  * needle points at, or turn the needle / roll a drum with a finger. Turning carries like the real meter
  * (MeterWheels): a dial passing 9 -> 0 moves the next bigger wheel on by one, and back. The reading shown is always
- * exactly the wheels. Litres since the last reading are worked out as they turn the dials. Nobody can skip it (owner 2026-11-26),
- * not even the owner; offline the last answer is kept and the phone stays locked until it can check.
+ * exactly the wheels. Litres since the last reading are worked out as they turn the dials. Attendants are locked (owner 2026-11-26;
+ * "Not now" 2 h, 3 a day since 2026-12-12); owners / admins never are (a reminder bar). Tank levels are the owner's.
  * Cash is OPTIONAL and separate (owner 2026-11-27): after closing time (or for a worked day never counted) a small bar
  * offers "Count cash" with the system's estimate (orders, M-Pesa, water metered); the meter screen never asks for cash.
  */
@@ -162,7 +162,8 @@ internal fun DailyCheckGate(ctx: ModuleContext) {
     if (!s.optBoolean("required")) return
     // owner 2026-11-26: never tolerant, no skip. While the server has not answered, a kept answer whose meter has come
     // due (24 h after its last reading, by the phone clock) locks too; a fresh answer wins over a wrong phone clock.
-    val dueByClock = !fresh && s.optJSONArray("meters").objects().any { m ->
+    // owner 2026-12-12: an owner's / admin's app is never locked by the meter (server can_skip)
+    val dueByClock = !fresh && !s.optBoolean("can_skip") && s.optJSONArray("meters").objects().any { m ->
         isoMillis(m.optString("next_due"))?.let { it <= System.currentTimeMillis() } ?: false
     }
     val localSnoozed = localUntil > System.currentTimeMillis()
@@ -320,7 +321,7 @@ private fun DailyCheckScreen(
     val missing = meters.filter { m ->
         val r = readings[m.getString("item_id")]?.toBigDecimalOrNull()
         val l = last(m)?.toBigDecimal()
-        r == null || m in lower || (l != null && r.compareTo(l) == 0 && notMoved[m.getString("item_id")] != true)
+        r == null || (l != null && r.compareTo(l) == 0 && notMoved[m.getString("item_id")] != true)
     }
     val cashMissing = cashOnly && cashText.toDoubleOrNull() == null
     val noPhoto = meters.filter { needsPhoto(it) && shots[it.getString("item_id")] == null }
@@ -336,8 +337,11 @@ private fun DailyCheckScreen(
         val id = m.getString("item_id"); val rg = aiRange(id); val v = readings[id]?.toDoubleOrNull()
         aiId(id) != null && rg != null && v != null && (v < rg.optDouble("min") - 1e-9 || v > rg.optDouble("max") + 1e-9)
     }
-    val ready = missing.isEmpty() && !cashMissing && noPhoto.isEmpty() && noLevel.isEmpty() && noAi.isEmpty() &&
-        outOfRange.isEmpty() && aiBusy == null
+    // owner 2026-12-12: a reading below the last one, or outside the photo's range, can still be saved on purpose:
+    // 'the last reading was wrong - save mine' (the owner balances the gap) / 'save what the photo shows'
+    val readyBase = missing.isEmpty() && !cashMissing && noPhoto.isEmpty() && noLevel.isEmpty() && noAi.isEmpty() &&
+        aiBusy == null
+    val ready = readyBase && outOfRange.isEmpty() && lower.isEmpty()
 
     Box(
         Modifier.fillMaxSize().background(AjiriwaColors.Canvas)
@@ -416,7 +420,7 @@ private fun DailyCheckScreen(
                 }
             }
             errors.forEach { Text(it, color = AjiriwaColors.Danger, fontSize = 13.sp) }
-            fun save(confirm: Set<String>) {
+            fun save(confirm: Set<String>, lastWrong: Set<String> = emptySet(), usePhoto: Set<String> = emptySet()) {
                     saving = true
                     scope.launch {
                         val body = JSONObject()
@@ -426,6 +430,7 @@ private fun DailyCheckScreen(
                                 val row = JSONObject().put("item_id", id).put("reading", readings[id])
                                     .apply { aiId(id)?.let { put("ai_read_id", it) } }
                                     .put("confirm", id in confirm).put("app_read", shots[id]?.read ?: JSONObject.NULL)
+                                    .put("last_wrong", id in lastWrong).put("use_photo", id in usePhoto)
                                     .put("client_ref", "daily:${status.optString("day")}:$id:${UUID.randomUUID()}")
                                 levelOf(m)?.let { lv ->
                                     val cur = levels[id]
@@ -464,6 +469,22 @@ private fun DailyCheckScreen(
                         saving = false
                     }
             }
+            if (!cashOnly && readyBase && outOfRange.isNotEmpty()) {
+                val shown = outOfRange.joinToString { m -> num(aiReads[m.getString("item_id")]?.optDouble("reading") ?: Double.NaN) }
+                OutlinedButton(
+                    enabled = !saving, modifier = Modifier.fillMaxWidth().height(52.dp),
+                    onClick = { save(emptySet(), usePhoto = outOfRange.map { it.getString("item_id") }.toSet()) },
+                ) { Text("Save what the photo shows ($shown)", fontSize = 15.sp) }
+            }
+            if (!cashOnly && readyBase && outOfRange.isEmpty() && lower.isNotEmpty()) {
+                Button(
+                    enabled = !saving, modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
+                    onClick = { save(toConfirm, lastWrong = lower.map { it.getString("item_id") }.toSet()) },
+                ) { Text(if (saving) "Saving..." else "The last reading was wrong - save mine", fontSize = 15.sp) }
+                Text("Your reading is saved as it is. The owner sees the difference and balances it.",
+                    color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+            }
             if (toConfirm.isNotEmpty() && !cashOnly) {
                 Button(
                     enabled = ready && !saving, modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -477,7 +498,7 @@ private fun DailyCheckScreen(
             ) { Text(if (saving) "Saving..." else if (cashOnly) "Save cash count" else "Save and continue", fontSize = 16.sp) }
             if (!ready) Text(
                 when {
-                    lower.isNotEmpty() -> "${lower.joinToString { it.optString("name") }}: the reading is lower than the last one. Check every number."
+                    lower.isNotEmpty() -> "${lower.joinToString { it.optString("name") }}: the reading is lower than the last one. Check every number - if the last one was wrong, save yours above."
                     missing.isNotEmpty() -> "Set the meter for ${missing.joinToString { it.optString("name") }}."
                     aiBusy != null -> "Reading the meter photo..."
                     noAi.isNotEmpty() -> "Take a photo of the meter for ${noAi.joinToString { it.optString("name") }} first."
