@@ -91,12 +91,13 @@ object StockFeature : FeatureModule() {
         private val board get() = "${ctx.baseUrl}/api/v1/water-board/${ctx.partnerId}"
         suspend fun filters() = call(Request.Builder().url("$board/filters"))
         suspend fun filterChanged() = call(Request.Builder().url("$board/filters/change").post("{}".toRequestBody(json)))
-        /** Photos of the filter taken out + the new one (owner 2026-12-12); the AI checks them on the white-label plan. */
-        suspend fun filterPhotos(old: java.io.File?, new: java.io.File?) = call(Request.Builder().url("$board/filters/photos")
+        /** Photos of both filters BEFORE the change (as they are) and AFTER it (owner 2026-12-12); the AI checks the
+         *  first filter's dirt, that the second moved to the first place and a new one went second. */
+        suspend fun filterPhotos(before: java.io.File?, after: java.io.File?) = call(Request.Builder().url("$board/filters/photos")
             .post(MultipartBody.Builder().setType(MultipartBody.FORM).apply {
                 val jpeg = "image/jpeg".toMediaType()
-                old?.let { addFormDataPart("old", it.name, it.asRequestBody(jpeg)) }
-                new?.let { addFormDataPart("new", it.name, it.asRequestBody(jpeg)) }
+                before?.let { addFormDataPart("before", it.name, it.asRequestBody(jpeg)) }
+                after?.let { addFormDataPart("after", it.name, it.asRequestBody(jpeg)) }
             }.build()))
         suspend fun filterChecks() = call(Request.Builder().url("$board/filters/photos"))
         suspend fun get(path: String) = call(Request.Builder().url("$base$path"))
@@ -556,11 +557,11 @@ object StockFeature : FeatureModule() {
                     fontWeight = if (flag) FontWeight.SemiBold else FontWeight.Normal)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { ask = true }, enabled = !saving) { Text(if (saving) "Saving…" else "Filter changed") }
-                OutlinedButton(onClick = { photosOpen = true }) { Text("Filter photos") }
+                Button(onClick = { photosOpen = true }, enabled = !saving) { Text(if (saving) "Saving…" else "Change filters") }
+                TextButton(onClick = { ask = true }, enabled = !saving) { Text("Already changed") }
             }
         }
-        if (photosOpen) FilterPhotosDialog(api) { photosOpen = false }
+        if (photosOpen) FilterPhotosDialog(api, onChanged = { f = it }) { photosOpen = false }
         if (ask) AlertDialog(
             onDismissRequest = { ask = false },
             title = { Text("Filter changed?") },
@@ -569,8 +570,8 @@ object StockFeature : FeatureModule() {
                 TextButton(onClick = {
                     ask = false; saving = true
                     scope.launch {
-                        runCatching { api.filterChanged() }.onSuccess { f = it; photosOpen = true
-                            Toast.makeText(context, "Filter change saved - now the photos", Toast.LENGTH_SHORT).show() }
+                        runCatching { api.filterChanged() }.onSuccess { f = it
+                            Toast.makeText(context, "Filter change saved", Toast.LENGTH_SHORT).show() }
                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                         saving = false
                     }
@@ -580,53 +581,69 @@ object StockFeature : FeatureModule() {
         )
     }
 
-    /** Photo of the filter taken out + of the new one, sent together (server ai_checks.filter_photos). */
+    /** Guided filter change (owner 2026-12-12): 1. photo of both filters as they are, 2. change them (first out, second
+     *  moves to the first place, new one second) = the change is recorded, 3. photo after; both photos go to the AI. */
     @Composable
-    private fun FilterPhotosDialog(api: Api, onDone: () -> Unit) {
+    private fun FilterPhotosDialog(api: Api, onChanged: (JSONObject) -> Unit, onDone: () -> Unit) {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        var old by remember { mutableStateOf<MeterShot?>(null) }
-        var new by remember { mutableStateOf<MeterShot?>(null) }
-        var camera by remember { mutableStateOf<String?>(null) }   // "old" | "new"
-        var sending by remember { mutableStateOf(false) }
+        var before by remember { mutableStateOf<MeterShot?>(null) }
+        var after by remember { mutableStateOf<MeterShot?>(null) }
+        var changed by remember { mutableStateOf(false) }
+        var camera by remember { mutableStateOf<String?>(null) }   // "before" | "after"
+        var busy by remember { mutableStateOf(false) }
         if (camera != null) {
-            MeterScanner(if (camera == "old") "filter taken out" else "new filter", onShot = { shot ->
-                if (camera == "old") old = shot else new = shot
+            MeterScanner(if (camera == "before") "both filters before the change" else "both filters after the change", onShot = { shot ->
+                if (camera == "before") before = shot else after = shot
                 camera = null
             }, onClose = { camera = null })
             return
         }
+        @Composable
+        fun shotRow(label: String, shot: MeterShot?, enabled: Boolean, key: String) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (shot != null) coil.compose.AsyncImage(model = shot.photo, contentDescription = label,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)))
+                Text(label, modifier = Modifier.weight(1f), color = if (enabled) AjiriwaColors.TextPrimary else AjiriwaColors.TextMuted)
+                OutlinedButton(onClick = { camera = key }, enabled = enabled) { Text(if (shot != null) "Retake" else "Take") }
+            }
+        }
         AlertDialog(
             onDismissRequest = onDone,
-            title = { Text("Filter photos") },
+            title = { Text("Change the filters") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Take a photo of the filter you took out, then of the new one before it goes in.",
+                    Text("1. Photo of both filters as they are now, before you touch them.", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+                    shotRow("Before the change", before, !changed, "before")
+                    Text("2. Throw away the FIRST filter (raw water side), move the SECOND one to the first place, put a NEW filter second.",
                         color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
-                    listOf("old" to "Filter taken out", "new" to "New filter").forEach { (key, label) ->
-                        val shot = if (key == "old") old else new
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (shot != null) coil.compose.AsyncImage(model = shot.photo, contentDescription = label,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)))
-                            Text(label, modifier = Modifier.weight(1f), color = AjiriwaColors.TextPrimary)
-                            OutlinedButton(onClick = { camera = key }) { Text(if (shot != null) "Retake" else "Take") }
+                    if (!changed) Button(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            runCatching { api.filterChanged() }.onSuccess { onChanged(it); changed = true }
+                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                            busy = false
                         }
-                    }
+                    }) { Text(if (before == null) "Changed (no photo before)" else "I changed them") }
+                    else Text("Change saved.", color = AjiriwaColors.Success, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("3. Photo of both filters after the change. The AI checks the first filter was dirty, the second moved to the first place and the new one is really new.",
+                        color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+                    shotRow("After the change", after, changed, "after")
                 }
             },
             confirmButton = {
-                TextButton(enabled = !sending && (old != null || new != null), onClick = {
-                    sending = true
+                TextButton(enabled = !busy && changed && (before != null || after != null), onClick = {
+                    busy = true
                     scope.launch {
-                        runCatching { api.filterPhotos(old?.photo, new?.photo) }
+                        runCatching { api.filterPhotos(before?.photo, after?.photo) }
                             .onSuccess { Toast.makeText(context, it.optString("message", "Photos saved"), Toast.LENGTH_LONG).show(); onDone() }
                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
-                        sending = false
+                        busy = false
                     }
-                }) { Text(if (sending) "Sending…" else "Send photos") }
+                }) { Text(if (busy) "Sending…" else "Send photos") }
             },
-            dismissButton = { TextButton(onClick = onDone) { Text("Later") } },
+            dismissButton = { TextButton(onClick = onDone) { Text(if (changed) "Skip photos" else "Cancel") } },
         )
     }
 

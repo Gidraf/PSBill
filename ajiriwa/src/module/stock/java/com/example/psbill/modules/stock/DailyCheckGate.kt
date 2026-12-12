@@ -97,10 +97,13 @@ private object DailyApi {
 
 /** Photo first (owner 2026-12-12): the AI reads the meter from the photo -> {read_id, reading, range, ...};
  *  on refusal {error, code} with code NO_TOKENS / AI_UNAVAILABLE / ... (then the dials are set by hand). */
-internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: MeterShot): JSONObject = withContext(Dispatchers.IO) {
+internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: MeterShot, useAi: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
     val jpeg = "image/jpeg".toMediaType()
     val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
         addFormDataPart("item_id", itemId)
+        // the phone's own read (ML Kit) is tried first by the server: free when it adds up
+        shot.read?.takeIf { it.isNotBlank() }?.let { addFormDataPart("app_read", it) }
+        if (useAi) addFormDataPart("use_ai", "1")
         addFormDataPart("photo", shot.photo.name, shot.photo.asRequestBody(jpeg))
         shot.crop?.takeIf { it.exists() }?.let { addFormDataPart("crop", it.name, it.asRequestBody(jpeg)) }
     }.build()
@@ -312,7 +315,18 @@ private fun DailyCheckScreen(
             meters.forEach { m ->
                 val id = m.getString("item_id")
                 if (aiOn) {
-                    AiReadCard(m, shots[id], aiReads[id], aiBusy == id, readings[id]) { scanning = m }
+                    AiReadCard(m, shots[id], aiReads[id], aiBusy == id, readings[id], onTake = { scanning = m },
+                        onUseAi = shots[id]?.let { shot -> {
+                            aiBusy = id
+                            scope.launch {
+                                val r = runCatching { aiMeterRead(ctx, id, shot, useAi = true) }
+                                    .getOrElse { JSONObject().put("error", it.message ?: "No internet").put("code", "NETWORK") }
+                                // a refused AI read keeps the free one (with its guide) and shows why
+                                aiReads[id] = if (r.has("error") && aiReads[id]?.has("error") == false)
+                                    JSONObject(aiReads[id].toString()).put("ai_error", r.optString("error")) else r
+                                aiBusy = null
+                            }
+                        } })
                     if (aiReads[id] != null) MeterCard(m, onReading = { readings[id] = it }, notMoved = notMoved[id] == true,
                         onNotMoved = { notMoved[id] = it },
                         start = aiReads[id]?.optDouble("reading")?.takeIf { !it.isNaN() && aiId(id) != null })
@@ -443,7 +457,7 @@ private fun DailyCheckScreen(
                     aiReads.remove(id)
                     aiBusy = id
                     scope.launch {
-                        val r = runCatching { aiMeterRead(ctx, id, shot) }
+                        val r = runCatching { aiMeterRead(ctx, id, shot, useAi = false) }
                             .getOrElse { JSONObject().put("error", it.message ?: "No internet").put("code", "NETWORK") }
                         if (r.has("error")) ActivityLog.error("meter_read", r.optString("error"),
                             detail = JSONObject().put("code", r.optString("code")), context = context)
@@ -460,7 +474,9 @@ private fun num(d: Double): String = if (d.isNaN()) "" else if (d % 1.0 == 0.0) 
 
 /** Photo first: take the photo, then what the AI read, the photo, and the range the reading may be corrected in. */
 @Composable
-private fun AiReadCard(m: JSONObject, shot: MeterShot?, ai: JSONObject?, busy: Boolean, reading: String?, onTake: () -> Unit) {
+private fun AiReadCard(m: JSONObject, shot: MeterShot?, ai: JSONObject?, busy: Boolean, reading: String?, onTake: () -> Unit,
+                       onUseAi: (() -> Unit)? = null) {
+    val readBy = ai?.optString("read_by").orEmpty()
     val unit = m.optString("meter_unit").takeIf { it.isNotBlank() && it != "null" } ?: "m3"
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AjiriwaColors.Surface).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -480,7 +496,8 @@ private fun AiReadCard(m: JSONObject, shot: MeterShot?, ai: JSONObject?, busy: B
                     ai.has("error") -> Text(ai.optString("error") + " Set the dials below by hand.", color = Color(0xFFB45309), fontSize = 13.sp)
                     ai.isNull("reading") -> Text("The photo could not be read. Retake it closer, or set the dials by hand.", color = Color(0xFFB45309), fontSize = 13.sp)
                     else -> {
-                        Text("Read from the photo: ${num(ai.optDouble("reading"))} $unit", color = AjiriwaColors.Primary,
+                        Text((if (readBy == "phone" || readBy == "ocr") "Read for free: " else "Read by the AI: ") +
+                            "${num(ai.optDouble("reading"))} $unit", color = AjiriwaColors.Primary,
                             fontWeight = FontWeight.Bold, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
                         ai.optJSONObject("range")?.let { rg ->
                             Text("You can correct it between ${num(rg.optDouble("min"))} and ${num(rg.optDouble("max"))}",
@@ -500,6 +517,14 @@ private fun AiReadCard(m: JSONObject, shot: MeterShot?, ai: JSONObject?, busy: B
         if (ai != null && !ai.has("error") && !ai.isNull("reading"))
             Text("2. Check the dials below match the photo, correct the last digits if needed, then save.",
                 color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+        ai?.optString("ai_error")?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFB45309), fontSize = 12.sp) }
+        // read for free (phone / our server): "Use AI" when the free read is wrong (costs check tokens)
+        if (ai != null && onUseAi != null && !busy && (readBy == "phone" || readBy == "ocr" || ai.isNull("reading")) && !ai.has("ai_error"))
+            TextButton(onClick = onUseAi) { Text("Wrong? Use AI (costs check tokens)") }
+        // how to keep readings free (server meter_designs.free_guide)
+        ai?.optJSONObject("guide")?.optString("text")?.takeIf { it.isNotBlank() }?.let {
+            Text(it, color = AjiriwaColors.TextMuted, fontSize = 11.sp)
+        }
     }
 }
 
