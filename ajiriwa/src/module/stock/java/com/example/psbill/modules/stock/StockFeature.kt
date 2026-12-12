@@ -114,6 +114,7 @@ object StockFeature : FeatureModule() {
         var packBundle by remember { mutableStateOf<JSONObject?>(null) }
         var restockAll by remember { mutableStateOf(false) }
         var countAll by remember { mutableStateOf(false) }
+        var dayFlow by remember { mutableStateOf(false) }
         val calls = remember(api) { StockCalls(get = { api.get(it) }, post = { path, body -> api.post(path, body) }) }
 
         LaunchedEffect(Unit) {
@@ -158,6 +159,9 @@ object StockFeature : FeatureModule() {
                     if (items.isNotEmpty()) item(key = "count_all") {
                         OutlinedButton(onClick = { countAll = true }, modifier = Modifier.fillMaxWidth()) { Text("Stock take - count everything") }
                     }
+                    if (items.isNotEmpty()) item(key = "day_flow") {
+                        OutlinedButton(onClick = { dayFlow = true }, modifier = Modifier.fillMaxWidth()) { Text("Daily flow - start, in, packed, sold, end") }
+                    }
                     if (units.isNotEmpty()) item {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = unit == "", onClick = { unit = "" }, label = { Text("All") })
@@ -188,6 +192,7 @@ object StockFeature : FeatureModule() {
             }
         }
 
+        if (dayFlow) DayFlowDialog(calls, onDismiss = { dayFlow = false })
         if (countAll) StockTakeAllDialog(calls, items, onDone = { countAll = false; reload++ }, onDismiss = { countAll = false })
         if (restockAll) RestockProductsDialog(calls, ctx.isAttendant, onDone = { restockAll = false; reload++ }, onDismiss = { restockAll = false })
         packBundle?.let { b ->
