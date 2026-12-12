@@ -1170,6 +1170,7 @@ class MainActivity : ComponentActivity() {
                         selectedKey = listOf(k, "overview").firstOrNull { c -> drawerItems.any { it.key == c } } ?: selectedKey
                     })
                     com.example.psbill.ui.UpdateBanner()
+                    com.example.psbill.ui.LocationQuestionSheet()
                     if (selectedKey == "kiosk" && (!wsConnected || disconnectedTvNames.isNotEmpty())) {
                         val hasDisconnectedTvs = disconnectedTvNames.isNotEmpty()
                         val bannerText = when {
@@ -1274,6 +1275,7 @@ class MainActivity : ComponentActivity() {
                         "billing" -> com.example.psbill.ui.screens.BillingScreen(moduleCtx)
                         "business" -> com.example.psbill.ui.screens.BusinessSettingsScreen(moduleCtx)
                         "businesses" -> com.example.psbill.ui.screens.BusinessesScreen(moduleCtx)
+                        "shops" -> com.example.psbill.ui.screens.AllShopsScreen(moduleCtx)
                         "photos" -> com.example.psbill.ui.screens.BusinessPhotosScreen(moduleCtx)
                         "roles" -> com.example.psbill.ui.screens.RolesScreen(moduleCtx)
                         "setup" -> com.example.psbill.ui.screens.WaterSetupScreen(moduleCtx)

@@ -70,6 +70,8 @@ object AppModules {
     val businessNav = NavModule("business", "Business settings", Icons.Filled.Tune, order = 100)
     /** Each shop / business line: its phones, attendants, SMS + calls per phone (web: Phones & Sync -> By business). */
     val businessesNav = NavModule("businesses", "Businesses", Icons.Filled.Store, order = 94)
+    /** Every shop side by side (web: All shops). */
+    val shopsNav = NavModule("shops", "All shops", Icons.Filled.Storefront, order = -1)
     val photosNav = NavModule("photos", "Logo & photos", Icons.Filled.PhotoLibrary, order = 101)
     val rolesNav = NavModule("roles", "Roles", Icons.Filled.AdminPanelSettings, order = 102)
     val setupNav = NavModule("setup", "Shop setup", Icons.Filled.Checklist, order = 103)
@@ -79,11 +81,11 @@ object AppModules {
     /** A water shop gets the water menu (owner 2026-12-06: Fortress opened on Arcade): only these screens, whatever
      *  other modules the account carries, and Orders / Tanks / Customers always (their modules are added). */
     val waterKeys = setOf("today", "board", "orders", "stock", "customers", "catalogue", "sms", "inbox", "device_sync",
-        "apps", "usage", "staff", "billing", "business", "businesses", "photos", "roles", "setup")
+        "apps", "usage", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup")
     val waterModules = setOf("orders", "inventory", "customers")
 
     /** Screens only the owner opens (money, staff, settings); attendants never see them. */
-    val ownerOnlyKeys = setOf("today", "usage", "staff", "billing", "business", "businesses", "photos", "roles", "setup")
+    val ownerOnlyKeys = setOf("today", "usage", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup")
 
     /** Every nav item compiled into this build, in drawer order. */
     val partnerNav: List<NavModule>
@@ -91,7 +93,7 @@ object AppModules {
             builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav +
             // Phone apps = launcher mode + PhoneLock of the BUSINESS phone; never on an owner's personal phone
             (if (AppVariant.isOwner) emptyList() else listOf(appsNav)) +
-            listOf(todayNav, boardNav, inboxNav, usageNav, staffNav, billingNav, businessNav, businessesNav, photosNav, rolesNav, setupNav))
+            listOf(todayNav, boardNav, inboxNav, usageNav, staffNav, billingNav, businessNav, businessesNav, shopsNav, photosNav, rolesNav, setupNav))
             .sortedBy { it.order }
 
     /**

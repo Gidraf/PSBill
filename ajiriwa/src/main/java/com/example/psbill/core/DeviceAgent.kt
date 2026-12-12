@@ -109,6 +109,8 @@ data class AgentState(
     val appUpdate: JSONObject? = null,
     /** Open attendant alerts (buy SMS bundle, read meter, pump, restock…). */
     val alerts: List<JSONObject> = emptyList(),
+    /** Open location questions for this phone (back at the shop? / which customer was that stop?). */
+    val prompts: List<JSONObject> = emptyList(),
 )
 
 /**
@@ -211,6 +213,17 @@ object DeviceAgent {
     }
 
     /** One heartbeat round trip; runs a returned sync request. Blocking. */
+    /** An answered question leaves the sheet at once (the next poll would drop it too). */
+    fun dropPrompt(q: JSONObject) {
+        val k = LocationQuestions.key(q)
+        _state.value = _state.value.copy(prompts = _state.value.prompts.filter { LocationQuestions.key(it) != k })
+    }
+
+    /** Ask the server now (app opened, notification tapped). Blocking: call off the main thread. */
+    fun refreshPrompts(context: Context) {
+        LocationQuestions.poll(context, force = true)?.let { _state.value = _state.value.copy(prompts = it) }
+    }
+
     fun heartbeat(context: Context) {
         if (!DeviceIdentity.signedIn(context)) return
         if (!beating.compareAndSet(false, true)) return
@@ -243,6 +256,7 @@ object DeviceAgent {
             _state.value = _state.value.copy(online = true, lastHeartbeatAt = System.currentTimeMillis(), lastError = null,
                 device = r.optJSONObject("device"), appUpdate = r.optJSONObject("app_update"), alerts = alerts)
             runCatching { StaffAlertNotifier.onAlerts(context, alerts) }
+            runCatching { LocationQuestions.poll(context) }.getOrNull()?.let { _state.value = _state.value.copy(prompts = it) }
             runCatching { AppUpdater.onHint(context, r.optJSONObject("app_update")) }
             val req = r.optJSONObject("sync_request")
             if (req != null && _state.value.runningRequestId == null) runRequest(context, req)
