@@ -118,6 +118,7 @@ internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: Meter
 }
 
 private const val PREFS = "daily_check"
+private const val PENDING = "pending_reading"   // a reading saved on the phone while the server was not reachable
 
 @Composable
 internal fun DailyCheckGate(ctx: ModuleContext) {
@@ -145,6 +146,18 @@ internal fun DailyCheckGate(ctx: ModuleContext) {
     }
     LaunchedEffect(tick, ctx.partnerId) {
         while (true) {
+            // a reading saved on the phone while the server could not be reached goes first (owner 2026-12-12, Aurora)
+            prefs.getString(PENDING, null)?.let { raw ->
+                runCatching { DailyApi.send(ctx, JSONObject(raw)) }.onSuccess { r ->
+                    prefs.edit().remove(PENDING).apply()
+                    val errs = r.optJSONArray("errors").objects()
+                    if (errs.isNotEmpty()) {
+                        ActivityLog.error("daily_check_offline", errs.joinToString(" | ") { it.optString("error") }, context = context)
+                        android.widget.Toast.makeText(context, "The meter reading saved offline was not accepted: " +
+                            errs.joinToString("; ") { it.optString("error") } + ". Read it again.", android.widget.Toast.LENGTH_LONG).show()
+                    } else ActivityLog.log("daily_check_offline_sent", context = context)
+                }
+            }
             runCatching { DailyApi.status(ctx) }.onSuccess { keep(it) }.onFailure { netError = it.message }
             // a locked screen asks more often (another phone may have done it); offline retries every 15 s
             delay(when { !fresh -> 15_000L; status?.optBoolean("blocking") == true -> 60_000L; else -> 5 * 60_000L })
@@ -168,7 +181,16 @@ internal fun DailyCheckGate(ctx: ModuleContext) {
     }
     val localSnoozed = localUntil > System.currentTimeMillis()
     if (s.optBoolean("blocking") || (dueByClock && !localSnoozed)) {
-        if (!fresh) WaitingForCheck(netError, onNotNow = if (localUsed < 3) ({
+        // no answer from the server: the attendant still reads the meter; it is kept on the phone and sent later
+        if (!fresh && s.optJSONArray("meters").objects().isNotEmpty()) DailyCheckScreen(ctx, s, cashOnly = false, allMeters = true,
+            onSaved = { keep(it); fresh = false },
+            onClose = if (localUsed < 3) ({
+                localUntil = System.currentTimeMillis() + 30 * 60_000L
+                prefs.edit().putLong("local_snooze_until", localUntil).putString("local_snooze_day", today)
+                    .putInt("local_snooze_count", localUsed + 1).apply()
+                ActivityLog.error("meter_snooze_offline", "Meter reading put off offline (${localUsed + 1} of 3)", context = context)
+            }) else null, notNowLabel = "Not now (30 min, offline)")
+        else if (!fresh) WaitingForCheck(netError, onNotNow = if (localUsed < 3) ({
             localUntil = System.currentTimeMillis() + 30 * 60_000L
             prefs.edit().putLong("local_snooze_until", localUntil).putString("local_snooze_day", today)
                 .putInt("local_snooze_count", localUsed + 1).apply()
@@ -463,8 +485,33 @@ private fun DailyCheckScreen(
                             ActivityLog.log("daily_check_saved", detail = JSONObject().put("day", status.optString("day")), context = context)
                             r.optJSONObject("status")?.let(onSaved)
                         }.onFailure {
-                            errors = listOf(it.message ?: "Could not save. Check the internet and try again.")
-                            ActivityLog.error("daily_check", it.message, it, context = context)
+                            // server not reachable (no internet, timeout, 502 during a restart): keep the reading on the
+                            // phone and let work go on; the gate sends it as soon as the server answers
+                            val network = it.javaClass != IOException::class.java || (it.message ?: "").startsWith("Request failed (5")
+                            if (network && !cashOnly) {
+                                val now = System.currentTimeMillis()
+                                val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+                                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                                val rows = body.optJSONArray("readings").objects()
+                                rows.forEach { row -> row.put("read_at", iso.format(java.util.Date(now))); row.remove("ai_read_id") }
+                                body.put("readings", JSONArray(rows))
+                                context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
+                                    .putString(PENDING, body.toString()).apply()
+                                ActivityLog.error("daily_check", "Saved on the phone (server not reachable): ${it.message}", it, context = context)
+                                Toast.makeText(context, "No connection to the server: the reading is kept on the phone and sent " +
+                                    "as soon as the internet is back.", Toast.LENGTH_LONG).show()
+                                val local = JSONObject(status.toString()).put("blocking", false).put("meter_due", false)
+                                local.put("meters", JSONArray(local.optJSONArray("meters").objects().map { m ->
+                                    val every = m.optInt("every_hours", 24).coerceAtLeast(1)
+                                    m.put("last_at", iso.format(java.util.Date(now)))
+                                        .put("next_due", iso.format(java.util.Date(now + every * 3_600_000L)))
+                                        .put("due", false).put("done", true)
+                                }))
+                                onSaved(local)
+                            } else {
+                                errors = listOf(it.message ?: "Could not save. Check the internet and try again.")
+                                ActivityLog.error("daily_check", it.message, it, context = context)
+                            }
                         }
                         saving = false
                     }
