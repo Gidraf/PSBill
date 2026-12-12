@@ -325,6 +325,7 @@ private fun tripColor(n: Int): Color = AjiriwaColors.Series[(n - 1).coerceAtLeas
 
 @Composable
 private fun SalesTab(ctx: ModuleContext, board: Resource) {
+    var showOpen by rememberSaveable { mutableStateOf(false) }
     ResourceList(board) { b ->
         val s = b.obj("sales")
         if (s == null) { item { EmptyNote("No sales yet") }; return@ResourceList }
@@ -346,8 +347,9 @@ private fun SalesTab(ctx: ModuleContext, board: Resource) {
         }
         val open = s.arr("open_orders")
         if (open.isNotEmpty()) {
-            item { SectionHeader("Waiting for delivery (${s.i("open_count")})", action = "Orders", onAction = { ctx.navigateTo("orders") }) }
-            item {
+            // collapsed (owner 2026-12-12: no long cards on Today): the count, tap Show for the list
+            item { SectionHeader("Waiting for delivery (${s.i("open_count")})", action = if (showOpen) "Hide" else "Show", onAction = { showOpen = !showOpen }) }
+            if (showOpen) item {
                 AppCard(padding = 0.dp) {
                     open.forEachIndexed { i, o ->
                         ListRow(o.s("name"), subtitle = "${Fmt.num(o.d("hours_waiting"))} h waiting" + if (o.b("needs_items")) " · add the products" else "",
@@ -359,6 +361,7 @@ private fun SalesTab(ctx: ModuleContext, board: Resource) {
                     }
                 }
             }
+            if (showOpen) item { TextButton(onClick = { ctx.navigateTo("orders") }) { Text("All orders") } }
         }
     }
 }

@@ -117,6 +117,8 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
                 }
                 // the customer's rating of this order (link / SMS / WhatsApp reply), drawn only when there is one
                 com.example.psbill.ui.FeedbackRating(base, headers, d.optString("partner_id"), orderId = orderId)
+                // map of where the water went + the owner's recall for its filter window (water shops; nothing otherwise)
+                com.example.psbill.ui.OrderWhereSection(base, headers, d.optString("partner_id"), orderId)
                 if (editable && (d.optJSONArray("item")?.length() ?: 0) > 0) {
                     // One tap: the customer paid this order in cash -> paid + delivered (cash_sale with order_id)
                     Button(enabled = !busy, onClick = {

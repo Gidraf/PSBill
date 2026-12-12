@@ -225,30 +225,36 @@ private fun PeriodDetail(p: JSONObject) {
     KeyValue("Unpaid", Fmt.kes(p.d("unpaid_total")))
     val mg = p.d("money_gap")
     KeyValue("Money difference", Fmt.kes(mg), if ((mg ?: 0.0) < 0) AjiriwaColors.Danger else AjiriwaColors.Success, strong = true)
+    // every list starts collapsed (owner 2026-12-12): the count, tap to see the rows
     val orders = p.arr("orders")
-    if (orders.isNotEmpty()) {
-        SectionHeader("Orders (${orders.size})")
+    Collapsed("Orders", orders.size) {
         orders.forEach { o ->
             KeyValue("${Fmt.clock(o.s("t"))}  ${o.s("customer").ifBlank { "#" + o.s("no") }}" + (o.s("items").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                 Fmt.kes(o.d("amount")), if (o.b("cancelled")) AjiriwaColors.TextMuted else AjiriwaColors.TextPrimary)
         }
     }
     val opn = p.arr("open_orders")
-    if (opn.isNotEmpty()) {
-        SectionHeader("Still open (${opn.size})")
+    Collapsed("Still open", opn.size) {
         opn.forEach { o -> KeyValue("#${o.s("no")} ${o.s("customer")}" + (if (o.b("no_products")) " · no products" else " · ${Fmt.litres(o.d("litres"), unit)}"),
             Fmt.kes(o.d("amount")), AjiriwaColors.Warning) }
     }
     val dups = p.arr("duplicates")
-    if (dups.isNotEmpty()) {
-        SectionHeader("Same sale twice? (${dups.size})")
+    Collapsed("Same sale twice?", dups.size) {
         dups.forEach { d -> KeyValue("#${d.s("no")} = #${d.s("same_as")} · ${d.s("customer")}", Fmt.kes(d.d("amount")), AjiriwaColors.Warning) }
     }
     val pays = p.arr("payments")
-    if (pays.isNotEmpty()) {
-        SectionHeader("M-Pesa (${pays.size})")
+    Collapsed("M-Pesa", pays.size) {
         pays.forEach { m -> KeyValue("${Fmt.clock(m.s("t"))}  ${m.s("party")}", Fmt.kes(m.d("amount")),
             if (m.s("order_id").isBlank()) AjiriwaColors.Warning else AjiriwaColors.TextPrimary) }
     }
     Spacer(Modifier.height(Space.xxxl))
+}
+
+/** A section that shows only "Title (n)" until tapped. */
+@Composable
+private fun Collapsed(title: String, count: Int, rows: @Composable () -> Unit) {
+    if (count == 0) return
+    var open by remember(title) { mutableStateOf(false) }
+    SectionHeader("$title ($count)", action = if (open) "Hide" else "Show", onAction = { open = !open })
+    if (open) rows()
 }

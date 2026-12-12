@@ -685,6 +685,7 @@ object StockFeature : FeatureModule() {
         // filter photos (owner 2026-12-12): after the change, a photo of the filter taken out and of the new one
         var photosOpen by remember { mutableStateOf(false) }
         var checks by remember { mutableStateOf<JSONObject?>(null) }
+        var history by remember { mutableStateOf(false) }   // every change + its orders, km, owner recall
         LaunchedEffect(Unit) { f = runCatching { api.filters() }.getOrNull() }
         LaunchedEffect(photosOpen) { if (!photosOpen) checks = runCatching { api.filterChecks() }.getOrNull() }
         val s = f ?: return
@@ -720,7 +721,9 @@ object StockFeature : FeatureModule() {
                 Button(onClick = { photosOpen = true }, enabled = !saving) { Text(if (saving) "Saving…" else "Change filters") }
                 TextButton(onClick = { ask = true }, enabled = !saving) { Text("Already changed") }
             }
+            if (s.optBoolean("started")) TextButton(onClick = { history = true }) { Text("Filter history: orders and km") }
         }
+        if (history) com.example.psbill.ui.FilterHistoryDialog(api.ctx.baseUrl, api.ctx.headers, api.ctx.partnerId) { history = false }
         if (photosOpen) FilterPhotosDialog(api, onChanged = { f = it }) { photosOpen = false }
         if (ask) AlertDialog(
             onDismissRequest = { ask = false },
