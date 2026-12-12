@@ -95,6 +95,23 @@ private object DailyApi {
         }.build()))
 }
 
+/** Photo first (owner 2026-12-12): the AI reads the meter from the photo -> {read_id, reading, range, ...};
+ *  on refusal {error, code} with code NO_TOKENS / AI_UNAVAILABLE / ... (then the dials are set by hand). */
+internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: MeterShot): JSONObject = withContext(Dispatchers.IO) {
+    val jpeg = "image/jpeg".toMediaType()
+    val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+        addFormDataPart("item_id", itemId)
+        addFormDataPart("photo", shot.photo.name, shot.photo.asRequestBody(jpeg))
+        shot.crop?.takeIf { it.exists() }?.let { addFormDataPart("crop", it.name, it.asRequestBody(jpeg)) }
+    }.build()
+    val req = Request.Builder().url("${ctx.baseUrl}/api/v1/stock/${ctx.partnerId}/meter-read").post(body).headers(ctx.headers()).build()
+    ActivityLog.client.newCall(req).execute().use { r ->
+        val o = runCatching { JSONObject(r.body?.string().orEmpty().ifBlank { "{}" }) }.getOrElse { JSONObject() }
+        if (!r.isSuccessful && !o.has("error")) o.put("error", "Request failed (${r.code})")
+        o
+    }
+}
+
 private const val PREFS = "daily_check"
 
 @Composable
@@ -238,6 +255,13 @@ private fun DailyCheckScreen(
     val shots = remember(dayKey) { mutableStateMapOf<String, MeterShot>() }
     var photoAsked by remember(dayKey) { mutableStateOf<Set<String>>(emptySet()) }
     var scanning by remember { mutableStateOf<JSONObject?>(null) }
+    // photo first (owner 2026-12-12): the AI's read per meter ({read_id, reading, range} or {error, code}); while one
+    // is running the dials wait; with a read, the reading must stay inside its range and is saved with ai_read_id
+    val aiOn = !cashOnly && photoMode != "off" && status.optJSONObject("ai") != null
+    val aiReads = remember(dayKey) { mutableStateMapOf<String, JSONObject>() }
+    var aiBusy by remember { mutableStateOf<String?>(null) }
+    fun aiRange(id: String) = aiReads[id]?.optJSONObject("range")
+    fun aiId(id: String) = aiReads[id]?.optString("read_id")?.takeIf { it.isNotBlank() && aiReads[id]?.has("error") != true }
     fun needsPhoto(m: JSONObject) = photoMode != "off" &&
         (photoMode == "required" || m.optBoolean("starts_books") || m.optString("item_id") in photoAsked)
 
@@ -261,7 +285,14 @@ private fun DailyCheckScreen(
     val levelOk = remember(dayKey) { mutableStateMapOf<String, Boolean>() }
     fun levelOf(m: JSONObject) = m.optJSONObject("confirm_level")
     val noLevel = meters.filter { levelOf(it) != null && levelOk[it.getString("item_id")] != true }
-    val ready = missing.isEmpty() && !cashMissing && noPhoto.isEmpty() && noLevel.isEmpty()
+    // photo first: a meter whose photo is not read yet waits; a reading outside the AI's range is not sent
+    val noAi = if (aiOn) meters.filter { m -> val id = m.getString("item_id"); aiReads[id] == null } else emptyList()
+    val outOfRange = meters.filter { m ->
+        val id = m.getString("item_id"); val rg = aiRange(id); val v = readings[id]?.toDoubleOrNull()
+        aiId(id) != null && rg != null && v != null && (v < rg.optDouble("min") - 1e-9 || v > rg.optDouble("max") + 1e-9)
+    }
+    val ready = missing.isEmpty() && !cashMissing && noPhoto.isEmpty() && noLevel.isEmpty() && noAi.isEmpty() &&
+        outOfRange.isEmpty() && aiBusy == null
 
     Box(
         Modifier.fillMaxSize().background(AjiriwaColors.Canvas)
@@ -280,8 +311,15 @@ private fun DailyCheckScreen(
             )
             meters.forEach { m ->
                 val id = m.getString("item_id")
-                MeterCard(m, onReading = { readings[id] = it }, notMoved = notMoved[id] == true, onNotMoved = { notMoved[id] = it })
-                if (photoMode != "off") MeterPhotoRow(m, shots[id], readings[id], needsPhoto(m), id in photoAsked) { scanning = m }
+                if (aiOn) {
+                    AiReadCard(m, shots[id], aiReads[id], aiBusy == id, readings[id]) { scanning = m }
+                    if (aiReads[id] != null) MeterCard(m, onReading = { readings[id] = it }, notMoved = notMoved[id] == true,
+                        onNotMoved = { notMoved[id] = it },
+                        start = aiReads[id]?.optDouble("reading")?.takeIf { !it.isNaN() && aiId(id) != null })
+                } else {
+                    MeterCard(m, onReading = { readings[id] = it }, notMoved = notMoved[id] == true, onNotMoved = { notMoved[id] = it })
+                    if (photoMode != "off") MeterPhotoRow(m, shots[id], readings[id], needsPhoto(m), id in photoAsked) { scanning = m }
+                }
                 levelOf(m)?.let { lv ->
                     val cur = levels[id] ?: (num(lv.optDouble("storage")) to num(lv.optDouble("ready")))
                     TankLevelCard(lv, cur.first, cur.second, levelOk[id] == true,
@@ -330,6 +368,7 @@ private fun DailyCheckScreen(
                             meters.forEach { m ->
                                 val id = m.getString("item_id")
                                 val row = JSONObject().put("item_id", id).put("reading", readings[id])
+                                    .apply { aiId(id)?.let { put("ai_read_id", it) } }
                                     .put("confirm", id in confirm).put("app_read", shots[id]?.read ?: JSONObject.NULL)
                                     .put("client_ref", "daily:${status.optString("day")}:$id:${UUID.randomUUID()}")
                                 levelOf(m)?.let { lv ->
@@ -344,13 +383,17 @@ private fun DailyCheckScreen(
                         if (cashOnly && cash != null && cashText.isNotBlank()) body.put("cash", JSONObject().put("day", cash.optString("day")).put("amount", cashText))
                         // this app takes meter photos: a reading that does not add up is saved with one, not confirmed
                         if (!cashOnly) body.put("can_photo", true).put("can_level", true)
-                        val withPhotos = shots.filterKeys { id -> meters.any { it.getString("item_id") == id } }
+                        // a meter read by the AI already gave its photo to the server (ai_read_id)
+                        val withPhotos = shots.filterKeys { id -> meters.any { it.getString("item_id") == id } && aiId(id) == null }
                         runCatching { if (withPhotos.isEmpty()) DailyApi.send(ctx, body) else DailyApi.sendWithPhotos(ctx, body, withPhotos) }.onSuccess { r ->
                             val errs = r.optJSONArray("errors").objects()
                             errors = errs.map { e -> (e.optString("name").takeIf { it.isNotBlank() }?.let { "$it: " } ?: "") + e.optString("error") }
                             // a refused reading comes back as 200 + errors: kept as an app error (read on the server)
                             if (errs.isNotEmpty()) ActivityLog.error("daily_check", errors.joinToString(" | "),
                                 detail = JSONObject().put("readings", JSONObject(readings.toMap())).put("confirm", JSONArray(confirm.toList())), context = context)
+                            // a used / expired AI read: take the photo again
+                            errs.filter { it.optString("code") in setOf("READ_USED", "READ_EXPIRED", "READ_NOT_FOUND") }
+                                .forEach { e -> aiReads.remove(e.optString("item_id")); shots.remove(e.optString("item_id")) }
                             asked = errs.filter { it.optString("code") == "CHECK_READING" }.associate { it.optString("item_id") to readings[it.optString("item_id")] }
                             photoAsked = photoAsked + errs.filter { it.optString("code") in setOf("PHOTO_NEEDED", "PHOTO_REQUIRED") }
                                 .map { it.optString("item_id") }
@@ -380,6 +423,10 @@ private fun DailyCheckScreen(
                 when {
                     lower.isNotEmpty() -> "${lower.joinToString { it.optString("name") }}: the reading is lower than the last one. Check every number."
                     missing.isNotEmpty() -> "Set the meter for ${missing.joinToString { it.optString("name") }}."
+                    aiBusy != null -> "Reading the meter photo..."
+                    noAi.isNotEmpty() -> "Take a photo of the meter for ${noAi.joinToString { it.optString("name") }} first."
+                    outOfRange.isNotEmpty() -> outOfRange.joinToString(" ") { m -> val rg = aiRange(m.getString("item_id"))
+                        "${m.optString("name")}: keep the reading between ${num(rg!!.optDouble("min"))} and ${num(rg.optDouble("max"))} (what the photo shows), or retake the photo." }
                     noLevel.isNotEmpty() -> "Check the water in the tank for ${noLevel.joinToString { it.optString("name") }}."
                     noPhoto.isNotEmpty() -> "Take a photo of the meter for ${noPhoto.joinToString { it.optString("name") }}."
                     else -> "Enter the cash counted."
@@ -389,14 +436,72 @@ private fun DailyCheckScreen(
         }
         scanning?.let { m ->
             MeterScanner(m.optString("name"), onShot = { shot ->
-                shots[m.getString("item_id")] = shot
+                val id = m.getString("item_id")
+                shots[id] = shot
                 scanning = null
+                if (aiOn) {
+                    aiReads.remove(id)
+                    aiBusy = id
+                    scope.launch {
+                        val r = runCatching { aiMeterRead(ctx, id, shot) }
+                            .getOrElse { JSONObject().put("error", it.message ?: "No internet").put("code", "NETWORK") }
+                        if (r.has("error")) ActivityLog.error("meter_read", r.optString("error"),
+                            detail = JSONObject().put("code", r.optString("code")), context = context)
+                        aiReads[id] = r
+                        aiBusy = null
+                    }
+                }
             }, onClose = { scanning = null })
         }
     }
 }
 
 private fun num(d: Double): String = if (d.isNaN()) "" else if (d % 1.0 == 0.0) "%.0f".format(d) else d.toString()
+
+/** Photo first: take the photo, then what the AI read, the photo, and the range the reading may be corrected in. */
+@Composable
+private fun AiReadCard(m: JSONObject, shot: MeterShot?, ai: JSONObject?, busy: Boolean, reading: String?, onTake: () -> Unit) {
+    val unit = m.optString("meter_unit").takeIf { it.isNotBlank() && it != "null" } ?: "m3"
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AjiriwaColors.Surface).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(m.optString("name") + "  -  1. Photo of the meter", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (shot != null) coil.compose.AsyncImage(model = shot.crop ?: shot.photo, contentDescription = "Meter photo",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.size(width = 140.dp, height = 84.dp).clip(RoundedCornerShape(10.dp)))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                when {
+                    busy -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("Reading the meter...", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+                    }
+                    shot == null -> Text("Take the photo first: the app reads the meter from it.", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+                    ai == null -> Text("Photo taken", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+                    ai.has("error") -> Text(ai.optString("error") + " Set the dials below by hand.", color = Color(0xFFB45309), fontSize = 13.sp)
+                    ai.isNull("reading") -> Text("The photo could not be read. Retake it closer, or set the dials by hand.", color = Color(0xFFB45309), fontSize = 13.sp)
+                    else -> {
+                        Text("Read from the photo: ${num(ai.optDouble("reading"))} $unit", color = AjiriwaColors.Primary,
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
+                        ai.optJSONObject("range")?.let { rg ->
+                            Text("You can correct it between ${num(rg.optDouble("min"))} and ${num(rg.optDouble("max"))}",
+                                color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                        }
+                        val c = ai.optDouble("confidence")
+                        if (!c.isNaN()) Text(if (c >= 0.8) "Sure of it" else if (c >= 0.5) "Fairly sure - check the last digits" else "Not sure - check every number",
+                            color = if (c >= 0.8) AjiriwaColors.TextMuted else Color(0xFFB45309), fontSize = 12.sp)
+                        val r = reading?.toDoubleOrNull()
+                        if (r != null && kotlin.math.abs(r - ai.optDouble("reading")) > 1e-9)
+                            Text("You changed it to ${num(r)}", color = AjiriwaColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            OutlinedButton(onClick = onTake, enabled = !busy) { Text(if (shot != null) "Retake" else "Take photo") }
+        }
+        if (ai != null && !ai.has("error") && !ai.isNull("reading"))
+            Text("2. Check the dials below match the photo, correct the last digits if needed, then save.",
+                color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+    }
+}
 
 /** The tank levels the books start from (first reading / start fresh): shown as the system holds them, editable,
  *  and saved only once the attendant says they checked the tank. */
@@ -458,7 +563,8 @@ private fun MeterPhotoRow(m: JSONObject, shot: MeterShot?, reading: String?, req
 
 /** The dials of one meter, plus what the reading means in litres. */
 @Composable
-private fun MeterCard(m: JSONObject, onReading: (String) -> Unit, notMoved: Boolean, onNotMoved: (Boolean) -> Unit) {
+private fun MeterCard(m: JSONObject, onReading: (String) -> Unit, notMoved: Boolean, onNotMoved: (Boolean) -> Unit,
+                      start: Double? = null) {
     val unit = m.optString("meter_unit").takeIf { it.isNotBlank() && it != "null" } ?: "m3"
     val cubic = unit.lowercase() in listOf("m3", "m³")
     val dialCount = when {
@@ -473,9 +579,9 @@ private fun MeterCard(m: JSONObject, onReading: (String) -> Unit, notMoved: Bool
             "frac_labels":["100 L","10 L","1 L","0.1 L"],"how":"Copy the numbers left to right: the 5 black ones are m3, then the 4 red ones."}"""
         else """{"key":"litre_counter","unit":"L","whole":6,"frac":1,"whole_kind":"roller","frac_kind":"roller","body":"plastic",
             "frac_labels":["0.1 L"],"how":"Read the total litres counter: black numbers are litres, the red one is 0.1 L."}""")
-    if (design.length() > 0) { DesignMeterCard(m, design, last, onReading, notMoved, onNotMoved); return }
-    val key = m.optString("item_id") + "|" + m.optString("last_reading")
-    val lastBd = remember(key) { BigDecimal.valueOf(last ?: 0.0) }
+    if (design.length() > 0) { DesignMeterCard(m, design, last, onReading, notMoved, onNotMoved, start); return }
+    val key = m.optString("item_id") + "|" + m.optString("last_reading") + "|" + start
+    val lastBd = remember(key) { BigDecimal.valueOf(start ?: last ?: 0.0) }
     val drumCount = maxOf(4, lastBd.toBigInteger().toString().length)
     // one number for all the wheels (MeterWheels): turning carries, tapping a number sets that wheel only
     var digits by remember(key) { mutableStateOf(MeterWheels.digitsOf(lastBd, drumCount, dialCount)) }
@@ -688,7 +794,7 @@ private fun impossibleReason(litres: Double, lastAt: String?, check: JSONObject?
  */
 @Composable
 private fun DesignMeterCard(m: JSONObject, d: JSONObject, last: Double?, onReading: (String) -> Unit,
-                            notMoved: Boolean, onNotMoved: (Boolean) -> Unit) {
+                            notMoved: Boolean, onNotMoved: (Boolean) -> Unit, start: Double? = null) {
     val whole = d.optInt("whole", 5)
     val frac = d.optInt("frac", 0)
     val fracKind = d.optString("frac_kind")
@@ -696,8 +802,8 @@ private fun DesignMeterCard(m: JSONObject, d: JSONObject, last: Double?, onReadi
     val unit = d.optString("unit", "m3")
     val unitLabel = if (unit == "m3") "m³" else "L"
     val labels = d.optJSONArray("frac_labels")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
-    val key = m.optString("item_id") + "|" + m.optString("last_reading") + "|" + d.optString("key")
-    val lastBd = remember(key) { BigDecimal.valueOf(last ?: 0.0) }
+    val key = m.optString("item_id") + "|" + m.optString("last_reading") + "|" + d.optString("key") + "|" + start
+    val lastBd = remember(key) { BigDecimal.valueOf(start ?: last ?: 0.0) }
     var digits by remember(key) { mutableStateOf(MeterWheels.digitsOf(lastBd, whole, frac)) }
     val reading = remember(digits) { MeterWheels.value(digits, whole) }
     LaunchedEffect(reading) { onReading(reading.toPlainString()) }

@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.example.psbill.core.*
 import com.example.psbill.ui.components.*
@@ -132,6 +133,33 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
                         kotlin.math.abs(gap) < 1 || p.b("water_ok") -> Tag("Balanced", AjiriwaColors.Success)
                         gap > 0 -> Tag("${Fmt.litres(gap, unit)} not sold", AjiriwaColors.Danger)
                         else -> Tag("${Fmt.litres(-gap, unit)} over", AjiriwaColors.Warning)
+                    }
+                }
+                // photo first (owner 2026-12-12): what the AI read, the photo, what was saved, the range allowed
+                val ai = p.optJSONObject("ai_read")
+                if (ai != null || p.s("photo_url").isNotBlank()) {
+                    Spacer(Modifier.height(Space.xs))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        Column(Modifier.weight(1f)) {
+                            ai?.d("ai_reading")?.let { Text("AI read ${Fmt.num(it, 4)}", style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary) }
+                            ai?.d("final_reading")?.let { f ->
+                                Text(if (ai.b("edited")) "Edited to ${Fmt.num(f, 4)}" else "Saved as read",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (ai.b("edited")) AjiriwaColors.Warning else AjiriwaColors.Success)
+                            }
+                            ai?.optJSONObject("range")?.let { rg ->
+                                Text("Allowed ${Fmt.num(rg.d("min"), 4)} – ${Fmt.num(rg.d("max"), 4)}",
+                                    style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextMuted)
+                            }
+                            if (ai == null && p.s("ai_status").isNotBlank()) Text("Photo check: ${p.s("ai_status")}",
+                                style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextMuted)
+                        }
+                        p.s("photo_url").takeIf { it.isNotBlank() }?.let { url ->
+                            coil.compose.AsyncImage(model = url, contentDescription = "Meter photo",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(width = 96.dp, height = 60.dp)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)))
+                        }
                     }
                 }
                 if (p.i("open_count") > 0) Text("${p.i("open_count")} still open (${Fmt.litres(p.d("open_litres"), unit)})",

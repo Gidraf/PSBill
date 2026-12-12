@@ -37,6 +37,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -89,6 +91,14 @@ object StockFeature : FeatureModule() {
         private val board get() = "${ctx.baseUrl}/api/v1/water-board/${ctx.partnerId}"
         suspend fun filters() = call(Request.Builder().url("$board/filters"))
         suspend fun filterChanged() = call(Request.Builder().url("$board/filters/change").post("{}".toRequestBody(json)))
+        /** Photos of the filter taken out + the new one (owner 2026-12-12); the AI checks them on the white-label plan. */
+        suspend fun filterPhotos(old: java.io.File?, new: java.io.File?) = call(Request.Builder().url("$board/filters/photos")
+            .post(MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+                val jpeg = "image/jpeg".toMediaType()
+                old?.let { addFormDataPart("old", it.name, it.asRequestBody(jpeg)) }
+                new?.let { addFormDataPart("new", it.name, it.asRequestBody(jpeg)) }
+            }.build()))
+        suspend fun filterChecks() = call(Request.Builder().url("$board/filters/photos"))
         suspend fun get(path: String) = call(Request.Builder().url("$base$path"))
         suspend fun post(path: String, body: JSONObject) = call(Request.Builder().url("$base$path").post(body.toString().toRequestBody(json)))
         suspend fun put(path: String, body: JSONObject) = call(Request.Builder().url("$base$path").put(body.toString().toRequestBody(json)))
@@ -511,7 +521,11 @@ object StockFeature : FeatureModule() {
         var f by remember { mutableStateOf<JSONObject?>(null) }
         var ask by remember { mutableStateOf(false) }
         var saving by remember { mutableStateOf(false) }
+        // filter photos (owner 2026-12-12): after the change, a photo of the filter taken out and of the new one
+        var photosOpen by remember { mutableStateOf(false) }
+        var checks by remember { mutableStateOf<JSONObject?>(null) }
         LaunchedEffect(Unit) { f = runCatching { api.filters() }.getOrNull() }
+        LaunchedEffect(photosOpen) { if (!photosOpen) checks = runCatching { api.filterChecks() }.getOrNull() }
         val s = f ?: return
         if (s.optBoolean("no_filters")) return          // water bought purified: no filters to change
         val overdue = s.optBoolean("overdue")
@@ -534,8 +548,19 @@ object StockFeature : FeatureModule() {
             s.optString("last_change").takeIf { it.length >= 16 }?.let {
                 Text("Last change ${it.take(16).replace('T', ' ')} UTC", color = AjiriwaColors.TextMuted, fontSize = 11.sp)
             }
-            Button(onClick = { ask = true }, enabled = !saving) { Text(if (saving) "Saving…" else "Filter changed") }
+            checks?.optJSONArray("checks")?.optJSONObject(0)?.let { c ->
+                val flag = c.optBoolean("flag")
+                Text("Last filter photos: " + (c.optString("text").takeIf { it.isNotBlank() && it != "null" } ?: when (c.optString("status")) {
+                    "PENDING" -> "the AI is checking them"; "PHOTOS" -> "saved"; else -> c.optString("status").lowercase() }),
+                    color = if (flag) AjiriwaColors.Danger else AjiriwaColors.TextSecondary, fontSize = 12.sp,
+                    fontWeight = if (flag) FontWeight.SemiBold else FontWeight.Normal)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { ask = true }, enabled = !saving) { Text(if (saving) "Saving…" else "Filter changed") }
+                OutlinedButton(onClick = { photosOpen = true }) { Text("Filter photos") }
+            }
         }
+        if (photosOpen) FilterPhotosDialog(api) { photosOpen = false }
         if (ask) AlertDialog(
             onDismissRequest = { ask = false },
             title = { Text("Filter changed?") },
@@ -544,13 +569,64 @@ object StockFeature : FeatureModule() {
                 TextButton(onClick = {
                     ask = false; saving = true
                     scope.launch {
-                        runCatching { api.filterChanged() }.onSuccess { f = it; Toast.makeText(context, "Filter change saved", Toast.LENGTH_SHORT).show() }
+                        runCatching { api.filterChanged() }.onSuccess { f = it; photosOpen = true
+                            Toast.makeText(context, "Filter change saved - now the photos", Toast.LENGTH_SHORT).show() }
                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                         saving = false
                     }
                 }) { Text("Yes, changed") }
             },
             dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancel") } },
+        )
+    }
+
+    /** Photo of the filter taken out + of the new one, sent together (server ai_checks.filter_photos). */
+    @Composable
+    private fun FilterPhotosDialog(api: Api, onDone: () -> Unit) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var old by remember { mutableStateOf<MeterShot?>(null) }
+        var new by remember { mutableStateOf<MeterShot?>(null) }
+        var camera by remember { mutableStateOf<String?>(null) }   // "old" | "new"
+        var sending by remember { mutableStateOf(false) }
+        if (camera != null) {
+            MeterScanner(if (camera == "old") "filter taken out" else "new filter", onShot = { shot ->
+                if (camera == "old") old = shot else new = shot
+                camera = null
+            }, onClose = { camera = null })
+            return
+        }
+        AlertDialog(
+            onDismissRequest = onDone,
+            title = { Text("Filter photos") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Take a photo of the filter you took out, then of the new one before it goes in.",
+                        color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+                    listOf("old" to "Filter taken out", "new" to "New filter").forEach { (key, label) ->
+                        val shot = if (key == "old") old else new
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (shot != null) coil.compose.AsyncImage(model = shot.photo, contentDescription = label,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)))
+                            Text(label, modifier = Modifier.weight(1f), color = AjiriwaColors.TextPrimary)
+                            OutlinedButton(onClick = { camera = key }) { Text(if (shot != null) "Retake" else "Take") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !sending && (old != null || new != null), onClick = {
+                    sending = true
+                    scope.launch {
+                        runCatching { api.filterPhotos(old?.photo, new?.photo) }
+                            .onSuccess { Toast.makeText(context, it.optString("message", "Photos saved"), Toast.LENGTH_LONG).show(); onDone() }
+                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                        sending = false
+                    }
+                }) { Text(if (sending) "Sending…" else "Send photos") }
+            },
+            dismissButton = { TextButton(onClick = onDone) { Text("Later") } },
         )
     }
 
