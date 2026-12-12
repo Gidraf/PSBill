@@ -75,7 +75,15 @@ internal fun RestockProductsDialog(api: StockCalls, isAttendant: Boolean, onDone
             "+${n(it.optDouble("quantity"))} ${it.optString("unit")} ${it.optString("item")}  (${n(it.optDouble("from"))} → ${n(it.optDouble("to"))})"
         }
         val un = objs(r.optJSONArray("unlinked")).joinToString(", ") { it.optString("name") }
-        return (t.ifBlank { "Nothing to add yet." }) + (if (un.isNotBlank()) "\nNot linked, nothing added: $un" else "")
+        // owner 2026-12-12: bottled water bought ready-made -> its packed stock; refills -> restock the tank
+        val rm = objs(r.optJSONArray("ready_made")).joinToString("\n") {
+            "+${n(it.optDouble("quantity"))} ${it.optString("item")} ready-made (${n(it.optDouble("from"))} → ${n(it.optDouble("to"))})"
+        }
+        val refills = objs(r.optJSONArray("skipped")).filter { it.has("reason") }.joinToString(", ") { it.optString("name") }
+        return (listOf(t, rm).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Nothing to add yet." }) +
+            (if (rm.isNotBlank()) "\nOur water and empty bottles stay as they are." else "") +
+            (if (refills.isNotBlank()) "\nRefills are not restocked as products ($refills): restock the water tank." else "") +
+            (if (un.isNotBlank()) "\nNot linked, nothing added: $un" else "")
     }
     val key = qty.entries.joinToString { "${it.key}=${it.value}" } + link.entries.joinToString { "${it.key}=${it.value}" }
     LaunchedEffect(key) {

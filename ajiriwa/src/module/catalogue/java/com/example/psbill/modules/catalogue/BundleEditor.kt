@@ -94,7 +94,17 @@ fun BundlesDialog(base: String, headers: () -> Headers, onClose: () -> Unit) {
                         HorizontalDivider(color = AjiriwaColors.Border)
                     }
                 } else {
-                    BundleSuppliesEditor(b, products, supplies, onBack = { open = null }) { newItems ->
+                    BundleSuppliesEditor(b, products, supplies, onBack = { open = null },
+                        addSupply = { name, unit, cat, done ->   // owner 2026-12-12: utility / supply made here
+                            bCall("$base/api/v1/products/bundle-supplies", headers(), "POST",
+                                JSONObject().put("name", name).put("unit", unit).put("category", cat)) { ok, t, c ->
+                                if (ok) runCatching { JSONObject(t).getJSONObject("item") }.getOrNull()?.let { row ->
+                                    supplies = supplies.filter { it.optString("id") != row.optString("id") } + row
+                                    done(row)
+                                } else problem = runCatching { JSONObject(t).optString("error") }.getOrNull()?.ifBlank { null }
+                                    ?: if (c == 403) "Only the owner can add supplies." else "Not added ($c)"
+                            }
+                        }) { newItems ->
                         bCall("$base/api/v1/products/parent-products/${b.optString("id")}", headers(), "PUT",
                             JSONObject().put("combination_items", newItems)) { ok, t, c ->
                             if (ok) { Toast.makeText(context, "Bundle saved", Toast.LENGTH_SHORT).show(); open = null; reload++ }
@@ -117,7 +127,9 @@ private data class SupLine(val id: String, val name: String, val unit: String, v
 
 @Composable
 private fun BundleSuppliesEditor(bundle: JSONObject, products: Map<String, String>, options: List<JSONObject>,
-                                 onBack: () -> Unit, save: (JSONArray) -> Unit) {
+                                 onBack: () -> Unit,
+                                 addSupply: (String, String, String, (JSONObject) -> Unit) -> Unit,
+                                 save: (JSONArray) -> Unit) {
     val all = remember(bundle) {
         val a = bundle.optJSONArray("combination_items") ?: JSONArray()
         (0 until a.length()).mapNotNull { a.optJSONObject(it) }
@@ -131,6 +143,9 @@ private fun BundleSuppliesEditor(bundle: JSONObject, products: Map<String, Strin
         })
     }
     var picking by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var newUnit by remember { mutableStateOf("pcs") }
+    var newCat by remember { mutableStateOf("utility") }
     Text("In the bundle", color = AjiriwaColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     others.forEach { x ->
         val name = if (x.optString("type").uppercase() == "PARENT") "Bundle" else products[x.optString("id")] ?: "Product"
@@ -158,7 +173,22 @@ private fun BundleSuppliesEditor(bundle: JSONObject, products: Map<String, Strin
                     picking = false
                 }.padding(vertical = 6.dp))
         }
-    } else OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) { Text("Add supply / extra") }
+        Text("Or a new utility / supply", color = AjiriwaColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        OutlinedTextField(newName, { newName = it }, label = { Text("Name (e.g. Electricity, Seal)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(newUnit, { newUnit = it }, label = { Text("Unit") }, singleLine = true, modifier = Modifier.width(90.dp))
+            listOf("utility" to "Utility", "supplies" to "Supply", "promo" to "Promo").forEach { (k, l) ->
+                FilterChip(selected = newCat == k, onClick = { newCat = k }, label = { Text(l, fontSize = 11.sp) })
+            }
+        }
+        OutlinedButton(enabled = newName.isNotBlank(), onClick = {
+            addSupply(newName.trim(), newUnit.trim().ifBlank { "pcs" }, newCat) { row ->
+                lines = lines + SupLine(row.optString("id"), row.optString("name"), row.optString("unit", "pcs"), 1.0)
+                newName = ""; picking = false
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Add and link") }
+    } else OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) { Text("Add supply / utility / extra") }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onBack) { Text("Back") }
         Button(onClick = {

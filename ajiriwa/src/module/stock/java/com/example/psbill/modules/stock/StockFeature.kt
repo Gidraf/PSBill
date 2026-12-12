@@ -335,6 +335,10 @@ object StockFeature : FeatureModule() {
             val t = r.optJSONArray("totals") ?: JSONArray()
             val adds = (0 until t.length()).joinToString(", ") { val x = t.getJSONObject(it); "+${bfmt(x.optDouble("quantity"))} ${x.optString("unit")} ${x.optString("item")}" }
             val skipped = (r.optJSONArray("skipped")?.length() ?: 0) > 0
+            // owner 2026-12-12: bought ready-made -> its packed stock, our water + bottles stay
+            val rm = r.optJSONArray("ready_made") ?: JSONArray()
+            val ready = (0 until rm.length()).joinToString(", ") { val x = rm.getJSONObject(it); "+${bfmt(x.optDouble("quantity"))} ${x.optString("item")} (${bfmt(x.optDouble("from"))} → ${bfmt(x.optDouble("to"))})" }
+            if (ready.isNotBlank()) return "Adds $ready, bought ready-made. Our water and empty bottles stay as they are."
             return (if (adds.isBlank()) "Nothing to add." else "Adds $adds.") + (if (skipped) " Tank water is not added here - it comes in through the tank delivery." else "")
         }
         LaunchedEffect(qty, cost) {
