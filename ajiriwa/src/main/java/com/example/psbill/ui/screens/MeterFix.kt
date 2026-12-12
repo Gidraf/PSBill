@@ -106,6 +106,12 @@ fun MeterFixSheet(ctx: ModuleContext, readingId: String, onDone: () -> Unit, onD
             if (error != null && value.isNotBlank()) Text(error ?: "", color = AjiriwaColors.Danger, style = MaterialTheme.typography.bodySmall)
 
             val pv = preview
+            // owner 2026-12-12: a value that makes a period go backwards is not refused - saved anyway, the gap is
+            // kept for Gaps to balance (nothing is balanced automatically)
+            val gaps = pv?.arr("gaps").orEmpty()
+            if (gaps.isNotEmpty()) Text(gaps.joinToString("; ") { it.s("text") } +
+                ". You can still save it: the gap (" + gaps.joinToString { Fmt.litres(it.d("litres") ?: 0.0, unit) } +
+                ") is kept under Gaps to balance.", color = Color(0xFF9A3412), style = MaterialTheme.typography.bodySmall)
             SectionHeader(if (pv != null) "Missing litres with ${Fmt.num(pv.d("value"), 4)}" else "Missing litres now")
             val effect = (pv ?: b).arr("effect")
             if (effect.isEmpty()) Text("The first reading has no period before it.", color = AjiriwaColors.TextMuted)
@@ -139,7 +145,7 @@ fun MeterFixSheet(ctx: ModuleContext, readingId: String, onDone: () -> Unit, onD
                     scope.launch {
                         runCatching {
                             api.post(path, JSONObject().put("reading", value.trim()).put("source", source)
-                                .put("note", note).put("confirm", true))
+                                .put("note", note).put("confirm", true).put("allow_gap", gaps.isNotEmpty()))
                         }.onSuccess { res ->
                             val c = res.obj("corrected")
                             done = "Reading changed ${Fmt.num(c.d("from"), 4)} → ${Fmt.num(c.d("to"), 4)}" +
@@ -148,7 +154,7 @@ fun MeterFixSheet(ctx: ModuleContext, readingId: String, onDone: () -> Unit, onD
                         }.onFailure { error = it.message }
                         busy = false
                     }
-                }) { Text(if (busy) "Saving…" else "Save the correct reading") }
+                }) { Text(if (busy) "Saving…" else if (gaps.isNotEmpty()) "Save anyway (keep the gap)" else "Save the correct reading") }
             }
             Spacer(Modifier.height(Space.xxxl))
         }
