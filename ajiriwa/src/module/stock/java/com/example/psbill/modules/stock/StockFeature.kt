@@ -100,6 +100,8 @@ object StockFeature : FeatureModule() {
                 after?.let { addFormDataPart("after", it.name, it.asRequestBody(jpeg)) }
             }.build()))
         suspend fun filterChecks() = call(Request.Builder().url("$board/filters/photos"))
+        /** 'Not now' on the filter pop-up (24 h, 3 times per change; the alert stays). */
+        suspend fun filterSnooze() = call(Request.Builder().url("$board/filters/snooze").post("{}".toRequestBody(json)))
         suspend fun get(path: String) = call(Request.Builder().url("$base$path"))
         suspend fun post(path: String, body: JSONObject) = call(Request.Builder().url("$base$path").post(body.toString().toRequestBody(json)))
         suspend fun put(path: String, body: JSONObject) = call(Request.Builder().url("$base$path").put(body.toString().toRequestBody(json)))
@@ -107,7 +109,61 @@ object StockFeature : FeatureModule() {
 
     /** The morning meter reading + cash count lock (DailyCheckGate.kt). */
     @Composable
-    override fun Gate(ctx: ModuleContext) = DailyCheckGate(ctx)
+    override fun Gate(ctx: ModuleContext) {
+        DailyCheckGate(ctx)
+        FilterReminder(remember(ctx.server, ctx.partnerId) { Api(ctx) })
+    }
+
+    /** Owner 2026-12-12: when the filter change is due, a pop-up on opening the app - change now (the guided
+     *  before / after photos) or 'Not now' (24 h, 3 times per change; then it shows each time the app opens). */
+    @Composable
+    private fun FilterReminder(api: Api) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var f by remember { mutableStateOf<JSONObject?>(null) }
+        var closed by remember { mutableStateOf(false) }      // this time the app is open
+        var changing by remember { mutableStateOf(false) }
+        var tick by remember { mutableIntStateOf(0) }
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        DisposableEffect(lifecycle) {
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                if (e == androidx.lifecycle.Lifecycle.Event.ON_START) { tick++; closed = false }
+            }
+            lifecycle.lifecycle.addObserver(obs)
+            onDispose { lifecycle.lifecycle.removeObserver(obs) }
+        }
+        LaunchedEffect(tick) {
+            while (true) {
+                runCatching { api.filters() }.onSuccess { f = it }
+                kotlinx.coroutines.delay(30 * 60_000L)
+            }
+        }
+        if (changing) { FilterPhotosDialog(api, onChanged = { f = it }) { changing = false; closed = true }; return }
+        val s = f ?: return
+        if (closed || s.optBoolean("no_filters") || !s.optBoolean("started") || !s.optBoolean("overdue")) return
+        val sn = s.optJSONObject("snooze")
+        if (sn?.optString("snoozed_until")?.let { it.isNotBlank() && it != "null" } == true) return
+        AlertDialog(
+            onDismissRequest = { closed = true },
+            title = { Text("Time to change the filters") },
+            text = {
+                Text((s.optString("message").takeIf { it.isNotBlank() && it != "null" }?.let { "$it\n\n" } ?: "") +
+                    "Throw away the first filter (raw water side), move the second to the first place, put a new filter second. " +
+                    "Take a photo before and after.", color = AjiriwaColors.TextSecondary, fontSize = 14.sp)
+            },
+            confirmButton = { Button(onClick = { changing = true }) { Text("Change now") } },
+            dismissButton = {
+                if (sn?.optBoolean("can_snooze") == true) TextButton(onClick = {
+                    closed = true
+                    scope.launch {
+                        runCatching { api.filterSnooze() }.onSuccess { f = it }
+                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                    }
+                }) { Text("Not now (${sn.optInt("minutes", 1440) / 60} h, ${sn.optInt("max") - sn.optInt("used")} left)") }
+                else TextButton(onClick = { closed = true }) { Text("Later") }
+            },
+        )
+    }
 
     @Composable
     override fun Content(ctx: ModuleContext) {

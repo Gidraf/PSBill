@@ -82,6 +82,8 @@ private object DailyApi {
     fun url(ctx: ModuleContext) = "${ctx.baseUrl}/api/v1/stock/${ctx.partnerId}/daily-check"
     suspend fun status(ctx: ModuleContext) = call(ctx, Request.Builder().url(url(ctx)))
     suspend fun send(ctx: ModuleContext, body: JSONObject) = call(ctx, Request.Builder().url(url(ctx)).post(body.toString().toRequestBody(json)))
+    /** 'Not now' (owner 2026-12-12): the server puts the lock off (2 h, 3 times a day) -> the new status. */
+    suspend fun snooze(ctx: ModuleContext) = call(ctx, Request.Builder().url(url(ctx) + "/snooze").post("{}".toRequestBody(json)))
 
     /** The readings + the meter photos: `data` (the same JSON), `photo_<item>` as taken, `crop_<item>` the window. */
     suspend fun sendWithPhotos(ctx: ModuleContext, body: JSONObject, shots: Map<String, MeterShot>) = call(ctx,
@@ -128,6 +130,11 @@ internal fun DailyCheckGate(ctx: ModuleContext) {
     var tick by remember { mutableIntStateOf(0) }
     var cashOpen by remember { mutableStateOf(false) }
     var reminderHiddenUntil by remember { mutableLongStateOf(0L) }
+    val scope = rememberCoroutineScope()
+    // offline 'Not now': the server cannot be asked, so the phone itself lets work go on 30 min, 3 times a day
+    val today = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) }
+    var localUntil by remember { mutableLongStateOf(prefs.getLong("local_snooze_until", 0L)) }
+    val localUsed = if (prefs.getString("local_snooze_day", "") == today) prefs.getInt("local_snooze_count", 0) else 0
     fun keep(j: JSONObject) { status = j; fresh = true; netError = null; prefs.edit().putString("status", j.toString()).apply() }
 
     val lifecycle = LocalLifecycleOwner.current
@@ -158,10 +165,42 @@ internal fun DailyCheckGate(ctx: ModuleContext) {
     val dueByClock = !fresh && s.optJSONArray("meters").objects().any { m ->
         isoMillis(m.optString("next_due"))?.let { it <= System.currentTimeMillis() } ?: false
     }
-    if (s.optBoolean("blocking") || dueByClock) {
-        if (!fresh) WaitingForCheck(netError) { tick++ }
-        else DailyCheckScreen(ctx, s, cashOnly = false, onSaved = { keep(it) }, onClose = null)
+    val localSnoozed = localUntil > System.currentTimeMillis()
+    if (s.optBoolean("blocking") || (dueByClock && !localSnoozed)) {
+        if (!fresh) WaitingForCheck(netError, onNotNow = if (localUsed < 3) ({
+            localUntil = System.currentTimeMillis() + 30 * 60_000L
+            prefs.edit().putLong("local_snooze_until", localUntil).putString("local_snooze_day", today)
+                .putInt("local_snooze_count", localUsed + 1).apply()
+            ActivityLog.error("meter_snooze_offline", "Meter reading put off offline (${localUsed + 1} of 3)", context = context)
+        }) else null) { tick++ }
+        else {
+            val snooze = s.optJSONObject("snooze")
+            DailyCheckScreen(ctx, s, cashOnly = false, onSaved = { keep(it) },
+                onClose = if (s.optBoolean("can_snooze")) ({
+                    scope.launch {
+                        runCatching { DailyApi.snooze(ctx) }.onSuccess { keep(it) }.onFailure {
+                            android.widget.Toast.makeText(context, it.message ?: "Could not put it off", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    Unit
+                }) else null,
+                notNowLabel = snooze?.let { "Not now (${it.optInt("minutes", 120) / 60} h, ${it.optInt("max") - it.optInt("used")} left today)" })
+        }
         return
+    }
+    // put off: the meter is still due - a reminder stays on screen until it is read
+    if (s.optBoolean("meter_due") || (dueByClock && localSnoozed)) {
+        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(12.dp), contentAlignment = Alignment.TopCenter) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().clip(RoundedCornerShape(14.dp)).background(Color(0xFFB45309)).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(s.optString("reminder").takeIf { it.isNotBlank() && it != "null" && s.optBoolean("meter_due") }
+                    ?: "Read the meter as soon as you can", color = Color.White, fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Button(onClick = { com.example.psbill.core.OpenRequests.meter.value = true }) { Text("Read now") }
+            }
+        }
     }
     val cash = s.optJSONObject("cash")
     if (cash != null && cashOpen) {
@@ -199,7 +238,7 @@ private fun isoMillis(iso: String?): Long? = runCatching {
 
 /** Locked, but the server could not be asked yet (offline, or the first minute of a new day). */
 @Composable
-private fun WaitingForCheck(error: String?, retry: () -> Unit) {
+private fun WaitingForCheck(error: String?, onNotNow: (() -> Unit)? = null, retry: () -> Unit) {
     BackHandler(enabled = true) {}
     Box(
         Modifier.fillMaxSize().background(AjiriwaColors.Canvas)
@@ -215,6 +254,8 @@ private fun WaitingForCheck(error: String?, retry: () -> Unit) {
             if (error != null) Text("No connection: turn on data or WiFi.", color = AjiriwaColors.Danger, fontSize = 13.sp)
             else CircularProgressIndicator(Modifier.size(28.dp))
             Button(onClick = retry, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Try again", fontSize = 16.sp) }
+            // no connection: work may go on for 30 min (3 times a day), the reading waits
+            if (error != null && onNotNow != null) TextButton(onClick = onNotNow) { Text("Not now (30 min)") }
         }
     }
 }
@@ -232,11 +273,12 @@ private fun niceDay(iso: String): String = runCatching {
 @Composable
 private fun DailyCheckScreen(
     ctx: ModuleContext, status: JSONObject, cashOnly: Boolean,
-    onSaved: (JSONObject) -> Unit, onClose: (() -> Unit)?, allMeters: Boolean = false,
+    onSaved: (JSONObject) -> Unit, onClose: (() -> Unit)?, allMeters: Boolean = false, notNowLabel: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = true) { onClose?.invoke() }
+    // Back never uses a 'Not now' of the lock (it counts); it closes only screens opened by hand
+    BackHandler(enabled = true) { if (notNowLabel == null) onClose?.invoke() }
     val meters = remember(status) { status.optJSONArray("meters").objects().filter { !cashOnly && (allMeters || it.optBoolean("due", !it.optBoolean("done"))) } }
     val cash = if (cashOnly) status.optJSONObject("cash") else null
     val est = cash?.optJSONObject("estimate")
@@ -446,7 +488,7 @@ private fun DailyCheckScreen(
                     else -> "Enter the cash counted."
                 }, color = AjiriwaColors.TextMuted, fontSize = 12.sp,
             )
-            if (onClose != null) TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Not now") }
+            if (onClose != null) TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(notNowLabel ?: "Not now") }
         }
         scanning?.let { m ->
             MeterScanner(m.optString("name"), onShot = { shot ->
