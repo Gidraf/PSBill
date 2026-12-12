@@ -23,16 +23,66 @@ import org.osmdroid.views.overlay.Polygon
 data class MapPin(val lat: Double, val lng: Double, val title: String, val color: Color, val subtitle: String? = null, val big: Boolean = false)
 
 /**
- * Map tiles: CARTO's free OpenStreetMap basemap (no key, app use allowed). OpenStreetMap's own volunteer servers
- * blocked the app with 403 "Access blocked" tiles (2026-12-06). A new source name = a fresh tile cache, so blocked
- * tiles saved on the phone are never shown again.
+ * Map tiles. With a key set on the server (env MAPTILER_API_KEY -> GET /api/v1/app-brand "maps") the app draws
+ * MapTiler's streets map (sharper labels, buildings, retina tiles; a dark style in dark mode). Without a key:
+ * CARTO's free OpenStreetMap basemap (Voyager, or Dark Matter in dark mode). OpenStreetMap's own volunteer servers
+ * blocked the app with 403 "Access blocked" tiles (2026-12-06). Each style has its own source name = its own tile cache.
  */
-val AjiriwaTiles = org.osmdroid.tileprovider.tilesource.XYTileSource(
-    "CartoVoyager", 0, 19, 256, ".png",
-    arrayOf("https://a.basemaps.cartocdn.com/rastertiles/voyager/", "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
-        "https://c.basemaps.cartocdn.com/rastertiles/voyager/", "https://d.basemaps.cartocdn.com/rastertiles/voyager/"),
-    "© OpenStreetMap contributors © CARTO",
-)
+object MapTiles {
+    private const val PREFS = "AjiriwaMaps"
+    @Volatile private var light: String = ""
+    @Volatile private var dark: String = ""
+    @Volatile private var attribution: String = ""
+    @Volatile private var maxZoom: Int = 20
+    @Volatile private var tileSize: Int = 256
+
+    fun load(context: Context) {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        light = p.getString("light", "") ?: ""; dark = p.getString("dark", "") ?: ""
+        attribution = p.getString("attribution", "") ?: ""; maxZoom = p.getInt("max_zoom", 20); tileSize = p.getInt("tile_size", 256)
+    }
+
+    /** The "maps" object of /api/v1/app-brand (null / no tiles = the free basemap). */
+    fun save(context: Context, maps: org.json.JSONObject?) {
+        light = maps?.optString("tiles").orEmpty().takeIf { it.startsWith("https://") } ?: ""
+        dark = maps?.optString("dark_tiles").orEmpty().takeIf { it.startsWith("https://") } ?: ""
+        attribution = maps?.optString("attribution").orEmpty()
+        maxZoom = maps?.optInt("max_zoom", 20) ?: 20
+        tileSize = maps?.optInt("tile_size", 256) ?: 256
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("light", light).putString("dark", dark)
+            .putString("attribution", attribution).putInt("max_zoom", maxZoom).putInt("tile_size", tileSize).apply()
+    }
+
+    val keyed get() = light.isNotBlank()
+
+    /** A template like https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}@2x.png?key=... */
+    private class Template(name: String, private val template: String, max: Int, size: Int, copy: String) :
+        org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase(name, 0, max, size, "", arrayOf(template), copy) {
+        override fun getTileURLString(index: Long): String = template
+            .replace("{z}", org.osmdroid.util.MapTileIndex.getZoom(index).toString())
+            .replace("{x}", org.osmdroid.util.MapTileIndex.getX(index).toString())
+            .replace("{y}", org.osmdroid.util.MapTileIndex.getY(index).toString())
+    }
+
+    private fun carto(style: String, name: String) = org.osmdroid.tileprovider.tilesource.XYTileSource(
+        name, 0, 19, 256, ".png",
+        arrayOf("a", "b", "c", "d").map { "https://$it.basemaps.cartocdn.com/rastertiles/$style/" }.toTypedArray(),
+        "© OpenStreetMap contributors © CARTO",
+    )
+
+    fun source(darkMode: Boolean): org.osmdroid.tileprovider.tilesource.ITileSource {
+        val t = if (darkMode && dark.isNotBlank()) dark else light
+        if (t.isNotBlank()) {
+            val name = "Keyed" + Integer.toHexString(t.substringBefore("?").hashCode())
+            return Template(name, t, maxZoom, tileSize, attribution.ifBlank { "© MapTiler © OpenStreetMap contributors" })
+        }
+        return if (darkMode) carto("dark_all", "CartoDark") else carto("voyager", "CartoVoyager")
+    }
+}
+
+/** The tiles for the current theme (keyed when the server gives a key). */
+val AjiriwaTiles: org.osmdroid.tileprovider.tilesource.ITileSource
+    get() = MapTiles.source(com.example.psbill.ui.theme.AjiriwaColors.isDark)
 
 /** Attribution in the corner (required by OpenStreetMap + CARTO). */
 fun MapView.withAttribution(): MapView = apply {
@@ -44,6 +94,7 @@ fun MapView.withAttribution(): MapView = apply {
  * from saved prefs, so the agent is set AFTER loading: the app's own name + version + contact site.
  */
 fun initMaps(context: Context) {
+    MapTiles.load(context)
     Configuration.getInstance().apply {
         load(context, context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
         val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1"
@@ -79,6 +130,7 @@ fun RoutesMap(routes: List<MapRoute>, pins: List<MapPin>, modifier: Modifier = M
         initMaps(context)
         MapView(context).apply {
             setTileSource(AjiriwaTiles)
+            isTilesScaledToDpi = true
             setMultiTouchControls(true)
             zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(14.0)

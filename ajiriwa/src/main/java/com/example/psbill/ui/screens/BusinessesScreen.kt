@@ -1,5 +1,6 @@
 package com.example.psbill.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -12,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.example.psbill.core.*
 import com.example.psbill.ui.components.*
 import com.example.psbill.ui.theme.AjiriwaColors
+import com.example.psbill.ui.theme.Space
 import org.json.JSONObject
 
 /**
@@ -35,6 +37,21 @@ fun BusinessesScreen(ctx: ModuleContext) {
     }
     val detail = rememberResource(api, picked.ifBlank { null }?.let {
         "/api/v1/mobile/${ctx.partnerId}/businesses/$it?from=$from&to=$to" })
+    // the attendants' phones' own records for the picked shop (branch_id wins over the top-bar X-Branch-Id)
+    var stream by rememberSaveable { mutableStateOf("sms") }
+    var device by rememberSaveable { mutableStateOf<String?>(null) }
+    var deviceName by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(picked, stream, period) { device = null }
+    val owner = detail.data.obj("totals")?.has("mpesa") == true
+    val streams = buildList {
+        add("sms" to "SMS"); add("calls" to "Calls"); if (owner) add("mpesa" to "M-Pesa"); add("usage" to "Usage"); add("contacts" to "Contacts")
+    }
+    val days = if (stream == "contacts") "" else "&from=$from&to=$to"
+    val byPhone = rememberResource(api, picked.ifBlank { null }?.let {
+        "/api/v1/mobile/${ctx.partnerId}/data/$stream?group_by=device&branch_id=$it$days" })
+    val records = rememberResource(api, if (picked.isBlank() || device == null) null else
+        "/api/v1/mobile/${ctx.partnerId}/data/$stream?group_key=device&group=${java.net.URLEncoder.encode(device, "UTF-8")}" +
+            "&branch_id=$picked&limit=60&sort=newest$days")
 
     Column(Modifier.fillMaxSize()) {
         ChipTabs(listOf("today" to "Today", "yesterday" to "Yesterday", "7" to "7 days", "30" to "30 days"), period, { period = it })
@@ -44,7 +61,7 @@ fun BusinessesScreen(ctx: ModuleContext) {
         Box(Modifier.weight(1f)) {
             if (list.data != null && items.isEmpty()) {
                 EmptyNote("No shops or business lines yet", "Add them on the web: Staff logins -> Branches.")
-            } else ResourceList(detail) { d ->
+            } else ResourceList(detail.with(byPhone)) { d ->
                 val t = d.obj("totals")
                 val owner = t?.has("mpesa") == true
                 val phones = d.arr("phones")
@@ -87,6 +104,12 @@ fun BusinessesScreen(ctx: ModuleContext) {
                         }
                     }
                 }
+                item(key = "data-head") { SectionHeader("Phone records", subtitle = "What each attendant's phone uploaded") }
+                item(key = "data-tabs") { ChipTabs(streams, stream, { stream = it }, Modifier.offset(x = (-16).dp)) }
+                item(key = "data-phones") {
+                    PhoneRecords(stream, byPhone, device, deviceName, records,
+                        onPick = { k, n -> if (device == k) device = null else { device = k; deviceName = n } })
+                }
                 item {
                     Text("${Fmt.day(d.s("from"))}${if (d.s("from") != d.s("to")) " - " + Fmt.day(d.s("to")) else ""} · same as the web",
                         style = MaterialTheme.typography.labelSmall, color = AjiriwaColors.TextSecondary)
@@ -122,3 +145,103 @@ private fun range(period: String): Pair<String, String> {
         else -> today.toString() to today.toString()
     }
 }
+
+private fun streamWord(stream: String) = when (stream) {
+    "sms" -> "SMS"; "calls" -> "calls"; "mpesa" -> "M-Pesa messages"; "usage" -> "usage records"; else -> "contacts"
+}
+
+/** Per phone: how many SMS / calls / M-Pesa / usage / contacts it uploaded; tap a phone for its latest records. */
+@Composable
+private fun PhoneRecords(stream: String, byPhone: Resource, device: String?, deviceName: String, records: Resource,
+                         onPick: (String, String) -> Unit) {
+    val groups = byPhone.data.arr("groups")
+    val money = stream == "mpesa" || stream == "usage"
+    AppCard(padding = 0.dp) {
+        when {
+            byPhone.data == null && byPhone.loading -> Box(Modifier.fillMaxWidth().padding(Space.lg), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            }
+            byPhone.data == null -> EmptyNote("Could not load", byPhone.error)
+            groups.isEmpty() -> EmptyNote("No ${streamWord(stream)} from this shop's phones in these days")
+            else -> {
+                val t = byPhone.data.obj("totals")
+                Text("${Fmt.num(t.d("count"))} ${streamWord(stream)}" + if (money) " · ${Fmt.kes(t.d("amount"))}" else "",
+                    Modifier.padding(horizontal = Space.lg, vertical = Space.md),
+                    style = MaterialTheme.typography.labelMedium, color = AjiriwaColors.TextSecondary)
+                groups.forEachIndexed { i, g ->
+                    val key = g.s("key"); val open = device == key
+                    ListRow(g.s("label").ifBlank { "Not from a phone" },
+                        subtitle = buildString {
+                            append("${Fmt.num(g.d("count"))}")
+                            if (stream == "sms" || stream == "calls" || stream == "mpesa") append(" · ${g.i("in")} in · ${g.i("out")} out")
+                            g.s("last_at").takeIf { it.isNotBlank() }?.let { append(" · last ${Fmt.ago(it)}") }
+                        },
+                        leading = { Icon(Icons.Filled.PhoneAndroid, null, tint = if (open) AjiriwaColors.Primary else AjiriwaColors.TextSecondary) },
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (money) Text(Fmt.kesShort(g.d("amount")), style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
+                                Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = AjiriwaColors.TextMuted)
+                            }
+                        },
+                        onClick = { onPick(key, g.s("label")) })
+                    if (open) RecordList(stream, records, deviceName)
+                    if (i < groups.size - 1) RowDivider()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordList(stream: String, records: Resource, deviceName: String) {
+    val items = records.data.arr("items")
+    Column(Modifier.fillMaxWidth().background(AjiriwaColors.SurfaceAlt).padding(vertical = Space.xs)) {
+        when {
+            records.data == null && records.loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(Space.lg))
+            records.data == null -> Text(records.error ?: "Could not load", Modifier.padding(Space.lg), color = AjiriwaColors.Danger)
+            items.isEmpty() -> Text("Nothing from $deviceName", Modifier.padding(Space.lg), color = AjiriwaColors.TextSecondary)
+            else -> items.forEach { r -> RecordRow(stream, r) }
+        }
+        val total = records.data.i("total")
+        if (total > items.size) Text("Latest ${items.size} of ${Fmt.num(total.toDouble())} · the web lists them all",
+            Modifier.padding(horizontal = Space.lg, vertical = Space.sm), style = MaterialTheme.typography.labelSmall, color = AjiriwaColors.TextMuted)
+    }
+}
+
+@Composable
+private fun RecordRow(stream: String, r: JSONObject) {
+    val type = r.s("type")
+    val (icon, tint) = when (stream) {
+        "sms" -> (if (type == "in") Icons.Filled.CallReceived else Icons.Filled.CallMade) to
+            (if (type == "in") AjiriwaColors.Secondary else AjiriwaColors.Primary)
+        "calls" -> when (type.uppercase()) {
+            "MISSED", "REJECTED" -> Icons.Filled.PhoneMissed to AjiriwaColors.Danger
+            "OUTGOING" -> Icons.Filled.CallMade to AjiriwaColors.Primary
+            else -> Icons.Filled.CallReceived to AjiriwaColors.Secondary
+        }
+        "mpesa" -> Icons.Filled.Payments to (if (type == "RECEIVED") AjiriwaColors.Success else AjiriwaColors.Warning)
+        "usage" -> Icons.Filled.Bolt to AjiriwaColors.Warning
+        else -> Icons.Filled.Person to AjiriwaColors.TextSecondary
+    }
+    val sub = when (stream) {
+        "calls" -> "${type.lowercase().replaceFirstChar { it.uppercase() }} · ${r.d("amount")?.let { secs(it) } ?: "0 s"}"
+        "contacts" -> r.s("phone") + if (type == "customer") " · customer" else ""
+        else -> r.s("body").replace('\n', ' ').take(140)
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm), verticalAlignment = Alignment.Top) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp).padding(top = 2.dp))
+        Spacer(Modifier.width(Space.sm))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(r.s("name").ifBlank { r.s("phone") }, style = MaterialTheme.typography.bodyMedium, color = AjiriwaColors.TextPrimary,
+                    maxLines = 1, modifier = Modifier.weight(1f))
+                if ((stream == "mpesa" || stream == "usage") && r.d("amount") != null)
+                    Text(Fmt.kes(r.d("amount")), style = MaterialTheme.typography.titleSmall, color = tint)
+            }
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary, maxLines = 3)
+            Text(Fmt.dateTime(r.s("at")), style = MaterialTheme.typography.labelSmall, color = AjiriwaColors.TextMuted)
+        }
+    }
+}
+
+private fun secs(s: Double): String = if (s < 60) "${s.toInt()} s" else "${(s / 60).toInt()} min ${(s % 60).toInt()} s"

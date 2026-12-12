@@ -22,29 +22,123 @@ import org.json.JSONObject
 @Composable
 fun TodayScreen(ctx: ModuleContext) {
     val api = remember(ctx.server, ctx.partnerId) { Api(ctx) }
+    // the three calls go out together (none waits for another); each draws its last answer at once from the cache
     val home = rememberResource(api, "/api/v1/water-board/${ctx.partnerId}/home")
-    val trends = rememberResource(api, "/api/v1/water-board/${ctx.partnerId}/trends", home.data)
-    val week = rememberResource(api, "/api/v1/water-board/${ctx.partnerId}/week", home.data)
-    ResourceList(home) { h ->
+    val trends = rememberResource(api, "/api/v1/water-board/${ctx.partnerId}/trends")
+    val week = rememberResource(api, "/api/v1/water-board/${ctx.partnerId}/week")
+    ResourceList(home.with(trends, week)) { h ->
+        item(key = "head") { TodayHeader(h, home) }
         val alerts = h.arr("alerts")
         if (alerts.isNotEmpty()) item(key = "alerts") {
+            var all by remember { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                alerts.take(4).forEach { a ->
+                (if (all) alerts else alerts.take(3)).forEach { a ->
                     val tone = when (a.s("severity").uppercase()) { "CRITICAL", "HIGH", "ERROR" -> Tone.Bad; "INFO", "LOW" -> Tone.Info; else -> Tone.Warn }
-                    val target = when (a.s("tab")) { "daily", "stock", "filters" -> "stock"; "customers", "routes", "sales" -> "board"; "messages" -> "sms"; else -> null }
+                    val target = when (a.s("tab")) { "daily", "stock", "filters", "meter" -> "stock"; "customers", "routes", "sales" -> "board"; "messages" -> "sms"; "orders" -> "orders"; else -> null }
                     Banner(a.s("title") + if (a.i("count") > 1) " (${a.i("count")})" else "", a.s("message").takeIf { it.isNotBlank() }, tone,
                         a.s("action").takeIf { it.isNotBlank() && target != null }, target?.let { t -> { ctx.navigateTo(t) } })
                 }
+                if (alerts.size > 3) TextButton(onClick = { all = !all }) {
+                    Text(if (all) "Show fewer" else "Show ${alerts.size - 3} more")
+                }
             }
         }
-        week.data?.arr("days")?.takeIf { it.isNotEmpty() }?.let { days -> item(key = "weather") { WeatherWeekCard(days, onClick = { ctx.navigateTo("board") }) } }
         h.obj("sales")?.let { s -> item(key = "sales") { SalesHero(s) } }
         h.obj("buyers")?.let { b -> h.obj("deliveries").let { d -> item(key = "kpis") { BuyersDeliveries(ctx, b, d) } } }
+        h.obj("deliveries")?.takeIf { it.arr("list").isNotEmpty() }?.let { d -> item(key = "open") { OpenOrdersCard(ctx, d) } }
+        h.obj("meter")?.takeIf { it.b("has_meter") }?.let { m -> item(key = "meter") { MeterCard(ctx, m) } }
         val tanks = h.arr("tanks")
-        if (tanks.isNotEmpty()) item(key = "tanks") { TanksCard(ctx, tanks, h.obj("filters"), h.obj("meter")) }
+        if (tanks.isNotEmpty()) item(key = "tanks") { TanksCard(ctx, tanks, h.obj("filters")) }
+        week.data?.arr("days")?.takeIf { it.isNotEmpty() }?.let { days -> item(key = "weather") { WeatherWeekCard(days, onClick = { ctx.navigateTo("board") }) } }
         trends.data?.let { t -> item(key = "trends") { TrendsCard(t) } }
         h.obj("prediction")?.let { p -> item(key = "prediction") { PredictionCard(p) } }
         h.obj("customers")?.let { c -> item(key = "customers") { CustomersCard(ctx, c) } }
+        item(key = "phones") {
+            if (ctx.isOwner) AppCard(onClick = { ctx.navigateTo("businesses") }, padding = 0.dp) {
+                ListRow("Shops, phones and attendants", subtitle = "SMS, calls, M-Pesa and usage from every shop phone",
+                    leading = { Icon(Icons.Filled.PhoneAndroid, null, tint = AjiriwaColors.Primary) },
+                    chevron = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayHeader(h: JSONObject, res: Resource) {
+    val hour = java.time.LocalTime.now(java.time.ZoneId.of("Africa/Nairobi")).hour
+    val hello = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
+    Column(Modifier.padding(top = Space.xs)) {
+        Text(hello, style = MaterialTheme.typography.headlineSmall, color = AjiriwaColors.TextPrimary)
+        Text(Fmt.day(h.s("date")) + when {
+            res.loading -> " · updating…"
+            res.cachedAt != null -> " · as of ${Fmt.agoMillis(res.cachedAt)}"
+            else -> " · up to date"
+        }, style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+    }
+}
+
+@Composable
+private fun OpenOrdersCard(ctx: ModuleContext, d: JSONObject) {
+    val list = d.arr("list")
+    AppCard(padding = 0.dp) {
+        SectionHeader("Open orders", Modifier.padding(horizontal = Space.lg), subtitle = "Waiting to be delivered",
+            action = "All", onAction = { ctx.navigateTo("orders") })
+        list.take(5).forEachIndexed { i, o ->
+            val hrs = o.d("hours_waiting") ?: 0.0
+            ListRow(o.s("name").ifBlank { "Customer" }, subtitle = "waiting ${Fmt.num(hrs, if (hrs < 10) 1 else 0)} h",
+                leading = { Avatar(o.s("name").ifBlank { "?" }, size = 36.dp) },
+                trailing = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(Fmt.kes(o.d("amount")), style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
+                        if (o.b("paid")) Tag("Paid", AjiriwaColors.Success) else Tag("Not paid", if (hrs > 3) AjiriwaColors.Danger else AjiriwaColors.Warning)
+                    }
+                }, onClick = { ctx.navigateTo("orders") })
+            if (i < minOf(list.size, 5) - 1) RowDivider()
+        }
+        if (list.size > 5) Text("+ ${list.size - 5} more", Modifier.padding(Space.lg), style = MaterialTheme.typography.labelMedium,
+            color = AjiriwaColors.TextSecondary)
+    }
+}
+
+@Composable
+private fun MeterCard(ctx: ModuleContext, m: JSONObject) {
+    AppCard(onClick = { ctx.navigateTo("stock") }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Meter readings", style = MaterialTheme.typography.titleMedium, color = AjiriwaColors.TextPrimary, modifier = Modifier.weight(1f))
+            if (m.b("due")) Tag("Reading due", AjiriwaColors.Warning) else Tag("Read", AjiriwaColors.Success)
+        }
+        Spacer(Modifier.height(Space.sm))
+        m.arr("meters").forEach { x ->
+            Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Speed, null, tint = if (x.b("due")) AjiriwaColors.Warning else AjiriwaColors.Secondary)
+                Spacer(Modifier.width(Space.sm))
+                Column(Modifier.weight(1f)) {
+                    Text(x.s("name"), style = MaterialTheme.typography.bodyMedium, color = AjiriwaColors.TextPrimary)
+                    Text(if (x.s("last_at").isBlank()) "Never read" else "Read ${Fmt.ago(x.s("last_at"))}" +
+                        (x.s("next_due").takeIf { it.isNotBlank() }?.let { " · next ${Fmt.dateTime(it)}" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall, color = if (x.b("due")) AjiriwaColors.Warning else AjiriwaColors.TextSecondary)
+                }
+                Text(x.d("last_reading")?.let { Fmt.num(it, 3) } ?: "—",
+                    style = MaterialTheme.typography.titleSmall.merge(com.example.psbill.ui.theme.Num), color = AjiriwaColors.TextPrimary)
+            }
+        }
+        m.obj("yesterday")?.let { y ->
+            RowDivider(0.dp)
+            Spacer(Modifier.height(Space.sm))
+            if (y.b("pending")) KeyValue("Yesterday", "waiting for today's reading")
+            else Row(horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
+                Mini("Purified yday", Fmt.litres(y.d("purified")))
+                Mini("Sold yday", Fmt.litres(y.d("sold")))
+                y.d("gap")?.let { Mini("Gap", Fmt.litres(it)) }
+            }
+            if (!y.b("pending") && (y.d("gap") ?: 0.0) > 50) Text("More water went through the meter than the orders show.",
+                style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.Warning)
+        }
+        m.obj("consistency")?.takeIf { !it.b("ok") }?.let { c ->
+            c.arr("issues").firstOrNull()?.let { Text(it.s("message"), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.Warning) }
+        }
+        if (m.i("days_read_of_7") in 1..6) Text("Read on ${m.i("days_read_of_7")} of the last 7 days",
+            style = MaterialTheme.typography.labelSmall, color = AjiriwaColors.TextMuted)
     }
 }
 
@@ -115,13 +209,13 @@ private fun BuyersDeliveries(ctx: ModuleContext, b: JSONObject, d: JSONObject?) 
 }
 
 @Composable
-private fun TanksCard(ctx: ModuleContext, tanks: List<JSONObject>, filters: JSONObject?, meter: JSONObject?) {
+private fun TanksCard(ctx: ModuleContext, tanks: List<JSONObject>, filters: JSONObject?) {
     AppCard(onClick = { ctx.navigateTo("stock") }) {
         SectionHeader("Tanks & water")
         tanks.forEach { t ->
             if (tanks.size > 1) Text(t.s("name"), style = MaterialTheme.typography.labelMedium, color = AjiriwaColors.TextSecondary)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("storage", "purified").forEach { side ->
+                listOf("storage", "purified").filter { !t.obj(it).b("none") }.forEach { side ->
                     val x = t.obj(side)
                     val pct = x.d("pct")
                     TankGauge(pct?.let { (it / 100).toFloat() }, x.s("label").ifBlank { side.replaceFirstChar { it.uppercase() } },
@@ -140,18 +234,6 @@ private fun TanksCard(ctx: ModuleContext, tanks: List<JSONObject>, filters: JSON
                 "overdue" -> "Change now"; "due_soon" -> f.d("due_in_hours")?.let { "Due in ${Fmt.num(it)} h" } ?: "Due soon"
                 "ok" -> "Next ${Fmt.day(f.s("next_due"))}"; else -> "Not started"
             }, toneColor(tone))
-        }
-        meter?.takeIf { it.b("has_meter") }?.let { m ->
-            KeyValue("Meter", if (m.b("due")) "Reading due" else m.d("last_read_hours_ago")?.let { "Read ${Fmt.num(it)} h ago" } ?: "—",
-                if (m.b("due")) AjiriwaColors.Warning else AjiriwaColors.TextPrimary)
-            m.obj("yesterday")?.let { y ->
-                if (y.b("pending")) KeyValue("Yesterday", "waiting for today's reading")
-                else KeyValue("Yesterday", "${Fmt.litres(y.d("purified"))} purified · ${Fmt.litres(y.d("sold"))} sold",
-                    if ((y.d("gap") ?: 0.0) > 50) AjiriwaColors.Warning else AjiriwaColors.TextPrimary)
-            }
-            m.obj("consistency")?.takeIf { !it.b("ok") }?.let { c ->
-                c.arr("issues").firstOrNull()?.let { Text(it.s("message"), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.Warning) }
-            }
         }
     }
 }

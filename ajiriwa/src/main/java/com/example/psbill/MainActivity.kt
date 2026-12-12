@@ -496,7 +496,10 @@ class MainActivity : ComponentActivity() {
                 override fun onResponse(call: Call, response: Response) {
                     val brand = response.use { r -> if (r.isSuccessful) runCatching { JSONObject(r.body?.string().orEmpty()) }.getOrNull() else null }
                         ?: return
-                    runOnUiThread { com.example.psbill.ui.theme.BrandPrefs.save(context, brand) }
+                    runOnUiThread {
+                        com.example.psbill.ui.theme.BrandPrefs.save(context, brand)
+                        if (brand.has("maps")) com.example.psbill.ui.components.MapTiles.save(context, brand.optJSONObject("maps"))
+                    }
                 }
             })
         }

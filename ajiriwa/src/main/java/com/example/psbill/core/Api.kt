@@ -96,22 +96,32 @@ class Api(private val ctx: ModuleContext) {
 
 /** Last good answer per screen, kept on the phone so screens open instantly and still show something offline. */
 object ApiCache {
+    /** In memory too: going back to a screen draws its last answer in the first frame, no disk read. */
+    private val mem = object : LinkedHashMap<String, Pair<JSONObject, Long>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<JSONObject, Long>>?) = size > 60
+    }
+
     private fun file(context: Context, key: String): File {
         val h = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
         return File(File(context.cacheDir, "api").apply { mkdirs() }, "$h.json")
     }
 
-    fun read(context: Context, key: String): Pair<JSONObject, Long>? = runCatching {
-        val f = file(context, key)
-        if (!f.exists()) null else Api.parse(f.readText()) to f.lastModified()
-    }.getOrNull()
+    fun read(context: Context, key: String): Pair<JSONObject, Long>? {
+        synchronized(mem) { mem[key] }?.let { return it }
+        return runCatching {
+            val f = file(context, key)
+            if (!f.exists()) null else (Api.parse(f.readText()) to f.lastModified()).also { synchronized(mem) { mem[key] = it } }
+        }.getOrNull()
+    }
 
-    fun write(context: Context, key: String, body: String) {
+    fun write(context: Context, key: String, body: String, parsed: JSONObject? = null) {
+        parsed?.let { synchronized(mem) { mem[key] = it to System.currentTimeMillis() } }
         runCatching { file(context, key).writeText(body) }
     }
 
     /** Signing out removes every cached answer (another login must never see them). */
     fun clear(context: Context) {
+        synchronized(mem) { mem.clear() }
         runCatching { File(context.cacheDir, "api").deleteRecursively() }
     }
 }
@@ -124,8 +134,10 @@ class Resource(
     /** epoch ms of the cached copy shown while offline, null when [data] is fresh */
     val cachedAt: Long?,
     val reload: () -> Unit,
+    /** true after a pull to refresh until it finished; a background refresh of a cached answer shows no spinner */
+    val pulled: Boolean = false,
 ) {
-    val refreshing get() = loading && data != null
+    val refreshing get() = loading && data != null && pulled
     val firstLoad get() = loading && data == null
 }
 
@@ -136,31 +148,42 @@ class Resource(
 @Composable
 fun rememberResource(api: Api, path: String?, vararg key: Any?): Resource {
     val context = LocalContext.current.applicationContext
-    var data by remember(path) { mutableStateOf<JSONObject?>(null) }
-    var cachedAt by remember(path) { mutableStateOf<Long?>(null) }
-    var loading by remember(path) { mutableStateOf(true) }
-    var error by remember(path) { mutableStateOf<String?>(null) }
+    // per picked business: a cached copy of another shop must never show (Branches = X-Branch-Id)
+    val cacheKey = path?.let { "${api.pid}|${Branches.current}|$it" }
+    // the last answer is read while the screen is first drawn, so it shows at once (no skeleton flash)
+    val first = remember(cacheKey) { cacheKey?.let { ApiCache.read(context, it) } }
+    var data by remember(cacheKey) { mutableStateOf(first?.first) }
+    var cachedAt by remember(cacheKey) { mutableStateOf(first?.second) }
+    var loading by remember(cacheKey) { mutableStateOf(path != null) }
+    var error by remember(cacheKey) { mutableStateOf<String?>(null) }
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(path, tick, *key) {
-        if (path == null) return@LaunchedEffect
-        // per picked business: a cached copy of another shop must never show (Branches = X-Branch-Id)
-        val cacheKey = "${api.pid}|${Branches.current}|$path"
-        if (data == null) ApiCache.read(context, cacheKey)?.let { (d, at) -> data = d; cachedAt = at }
+    var pulled by remember { mutableStateOf(false) }
+    LaunchedEffect(cacheKey, tick, *key) {
+        if (path == null || cacheKey == null) return@LaunchedEffect
         loading = true
         try {
             val text = api.raw(path)
-            data = Api.parse(text)
+            val parsed = withContext(Dispatchers.Default) { Api.parse(text) }
+            data = parsed
             cachedAt = null
             error = null
-            ApiCache.write(context, cacheKey, text)
+            withContext(Dispatchers.IO) { ApiCache.write(context, cacheKey, text, parsed) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Could not load"
         } finally {
             loading = false
+            pulled = false
         }
     }
-    return Resource(data, loading, error, cachedAt) { tick++ }
+    return Resource(data, loading, error, cachedAt, { pulled = true; tick++ }, pulled)
 }
+
+/** Several resources as one: pull to refresh reloads them all; loading while any loads. */
+fun Resource.with(vararg others: Resource): Resource =
+    Resource(data, loading || others.any { it.loading }, error, cachedAt, { reload(); others.forEach { it.reload() } },
+        pulled || others.any { it.pulled })
 
 /** JSON helpers used by the screens. */
 fun JSONObject?.s(k: String, def: String = ""): String = if (this == null || isNull(k)) def else optString(k, def)
