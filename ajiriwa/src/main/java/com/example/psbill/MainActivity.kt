@@ -1269,6 +1269,7 @@ class MainActivity : ComponentActivity() {
                         "device_sync" -> com.example.psbill.ui.DeviceSyncScreen(moduleCtx)
                         "today" -> com.example.psbill.ui.screens.TodayScreen(moduleCtx)
                         "board" -> com.example.psbill.ui.screens.BoardScreen(moduleCtx)
+                        "equipment" -> com.example.psbill.ui.screens.EquipmentScreen(moduleCtx)
                         "inbox" -> com.example.psbill.ui.screens.InboxScreen(moduleCtx)
                         "usage" -> com.example.psbill.ui.screens.UsageScreen(moduleCtx)
                         "reports" -> com.example.psbill.ui.screens.ReportsScreen(moduleCtx)

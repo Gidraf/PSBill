@@ -64,6 +64,8 @@ object AppModules {
     /** Web-parity screens (2026-12-01), always compiled, gated below by water shop / owner. */
     val todayNav = NavModule("today", "Today", Icons.Filled.Insights, order = -2)
     val boardNav = NavModule("board", "Day board", Icons.Filled.Route, order = 12)
+    /** Machines, pumps, bikes + their service plans (web: Equipment); the EQUIPMENT_SERVICE alert opens it. */
+    val equipmentNav = NavModule("equipment", "Equipment", Icons.Filled.Build, listOf("inventory", "orders", "delivery"), order = 16)
     val inboxNav = NavModule("inbox", "WhatsApp", Icons.AutoMirrored.Filled.Chat, order = 32)
     val usageNav = NavModule("usage", "Usage & airtime", Icons.Filled.Bolt, order = 96)
     /** Sales report downloads: Excel / PDF / CSV (owner 2026-12-12). */
@@ -83,7 +85,7 @@ object AppModules {
     val waterOnlyKeys = setOf("today", "board", "setup")
     /** A water shop gets the water menu (owner 2026-12-06: Fortress opened on Arcade): only these screens, whatever
      *  other modules the account carries, and Orders / Tanks / Customers always (their modules are added). */
-    val waterKeys = setOf("today", "board", "orders", "stock", "customers", "catalogue", "sms", "inbox", "device_sync",
+    val waterKeys = setOf("today", "board", "equipment", "orders", "stock", "customers", "catalogue", "sms", "inbox", "device_sync",
         "apps", "usage", "reports", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup")
     val waterModules = setOf("orders", "inventory", "customers")
 
@@ -96,7 +98,7 @@ object AppModules {
             builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav +
             // Phone apps = launcher mode + PhoneLock of the BUSINESS phone; never on an owner's personal phone
             (if (AppVariant.isOwner) emptyList() else listOf(appsNav)) +
-            listOf(todayNav, boardNav, inboxNav, usageNav, reportsNav, staffNav, billingNav, businessNav, businessesNav, shopsNav, photosNav, rolesNav, setupNav))
+            listOf(todayNav, boardNav, equipmentNav, inboxNav, usageNav, reportsNav, staffNav, billingNav, businessNav, businessesNav, shopsNav, photosNav, rolesNav, setupNav))
             .sortedBy { it.order }
 
     /**
@@ -122,7 +124,7 @@ object AppModules {
     /** Drawer keys an attendant sees (owner 2026-11-26: proper privileges): the day's work, no owner screens
      *  (Dashboard, Catalogue, Marketing, Sync & tracking). "apps" shows them only the apps the owner allowed
      *  (PhoneLock), without the lock controls. The server's staff_fence is the real guard. */
-    val attendantKeys = setOf("stock", "orders", "customers", "sms", "printing", "properties", "kiosk", "wifi", "apps", "board", "inbox")
+    val attendantKeys = setOf("stock", "orders", "customers", "sms", "printing", "properties", "kiosk", "wifi", "apps", "board", "inbox", "equipment")
 
     fun partnerVisible(allowed: Set<String>, canSendSms: Boolean): List<NavModule> {
         return partnerNav.filter { nav ->
