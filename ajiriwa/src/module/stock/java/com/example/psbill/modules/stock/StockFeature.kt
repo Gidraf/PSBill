@@ -70,6 +70,10 @@ object StockFeature : FeatureModule() {
             }
         }
         suspend fun items() = call(Request.Builder().url("$base/items"))
+        /** Readings saved after the last one was marked wrong (owner 2026-12-12): the owner balances them. */
+        suspend fun meterGaps() = call(Request.Builder().url("$base/meter-gaps"))
+        suspend fun balanceGap(id: String, body: JSONObject) =
+            call(Request.Builder().url("$base/meter-readings/$id/balance").post(body.toString().toRequestBody(json)))
         /** Businesses under this account (Water, Cyber, Stationery…). */
         suspend fun units() = call(Request.Builder().url("${ctx.baseUrl}/api/v1/business-units/${ctx.partnerId}"))
         suspend fun movements() = call(Request.Builder().url("$base/movements?limit=40"))
@@ -219,6 +223,7 @@ object StockFeature : FeatureModule() {
                     item(key = "today_meter") {
                         TodayMeterCard(api, reload) { _ -> com.example.psbill.core.OpenRequests.meter.value = true }
                     }
+                    if (ctx.staffRole == "owner") item(key = "meter_gaps") { MeterGapsCard(api, reload) }
                     if (items.any { it.optString("kind") == "BULK" }) item(key = "filters") { FilterCard(api) }
                     item(key = "restock_all") {
                         OutlinedButton(onClick = { restockAll = true }, modifier = Modifier.fillMaxWidth()) { Text("Restock by product") }
@@ -571,6 +576,100 @@ object StockFeature : FeatureModule() {
     }
 
     /** Two filters in turn: tap when the turn is done (server water_board.record_filter_change, debounced 10 min). */
+    /** Owner 2026-12-12: readings the attendant saved after marking the last one wrong. Nothing was balanced: the
+     *  owner fixes the last reading (both photos shown) or keeps both, and decides whether the water moves. */
+    @Composable
+    private fun MeterGapsCard(api: Api, reload: Int) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var gaps by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+        var tick by remember { mutableIntStateOf(0) }
+        var open by remember { mutableStateOf<JSONObject?>(null) }
+        LaunchedEffect(reload, tick) {
+            runCatching { api.meterGaps() }.onSuccess { r ->
+                val a = r.optJSONArray("items"); gaps = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }
+            }
+        }
+        if (gaps.isEmpty()) return
+        fun lit(g: JSONObject): String {
+            val v = g.optDouble("gap_litres"); if (v.isNaN()) return "-"
+            return (if (v > 0) "+" else "") + "%,.0f".format(v) + " " + g.optString("unit", "L").ifBlank { "L" }
+        }
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF7ED))) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Gaps to balance (${gaps.size})", fontWeight = FontWeight.SemiBold, color = Color(0xFF9A3412))
+                Text("The attendant said the last reading was wrong and saved theirs as it is. Nothing was balanced.",
+                    fontSize = 12.sp, color = AjiriwaColors.TextSecondary)
+                gaps.forEach { g ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${g.optString("item_name")}: ${g.optJSONObject("previous")?.optDouble("reading")?.let { num(it) } ?: "-"} -> ${num(g.optDouble("reading"))}",
+                                fontSize = 14.sp)
+                            Text(lit(g) + "  " + g.optString("taken_at").take(16).replace("T", " "), fontSize = 12.sp, color = AjiriwaColors.TextMuted)
+                        }
+                        Button(onClick = { open = g }) { Text("Balance") }
+                    }
+                }
+            }
+        }
+        open?.let { g ->
+            val prev = g.optJSONObject("previous")
+            var fix by remember(g) { mutableStateOf(true) }
+            var value by remember(g) { mutableStateOf(prev?.optDouble("ai_reading")?.takeIf { !it.isNaN() }?.let { num(it) } ?: "") }
+            var move by remember(g) { mutableStateOf(true) }
+            var busy by remember(g) { mutableStateOf(false) }
+            var err by remember(g) { mutableStateOf<String?>(null) }
+            AlertDialog(
+                onDismissRequest = { if (!busy) open = null },
+                title = { Text("Balance - ${g.optString("item_name")}") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(g.optString("text"), fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Last" to prev?.optString("photo_url"), "This" to g.optString("photo_url")).forEach { (label, url) ->
+                                Column(Modifier.weight(1f)) {
+                                    Text(label + " reading", fontSize = 11.sp, color = AjiriwaColors.TextMuted)
+                                    if (!url.isNullOrBlank() && url != "null") coil.compose.AsyncImage(model = url, contentDescription = label,
+                                        modifier = Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp)),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                                    else Text("No photo", fontSize = 11.sp, color = AjiriwaColors.TextMuted)
+                                }
+                            }
+                        }
+                        prev?.optDouble("ai_reading")?.takeIf { !it.isNaN() }?.let { Text("The last photo shows ${num(it)}", fontSize = 12.sp) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = fix, onClick = { fix = true; move = true }, label = { Text("Fix the last reading") })
+                            FilterChip(selected = !fix, onClick = { fix = false; move = false }, label = { Text("Keep both") })
+                        }
+                        if (fix) OutlinedTextField(value, { value = it }, singleLine = true,
+                            label = { Text("The last reading should be (at most ${num(g.optDouble("reading"))})") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = move, onCheckedChange = { move = it })
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (fix) "Count the water between the readings in the tanks" else "Move the ${lit(g)} in the tanks", fontSize = 13.sp)
+                        }
+                        err?.let { Text(it, color = AjiriwaColors.Danger, fontSize = 13.sp) }
+                    }
+                },
+                confirmButton = {
+                    Button(enabled = !busy && (!fix || value.isNotBlank()), onClick = {
+                        busy = true
+                        scope.launch {
+                            val body = JSONObject().put("action", if (fix) "fix_previous" else "accept").put("move_water", move)
+                            if (fix) body.put("reading", value)
+                            runCatching { api.balanceGap(g.getString("id"), body) }
+                                .onSuccess { Toast.makeText(context, "Balanced", Toast.LENGTH_SHORT).show(); open = null; tick++ }
+                                .onFailure { err = it.message }
+                            busy = false
+                        }
+                    }) { Text(if (busy) "Saving..." else "Balance") }
+                },
+                dismissButton = { TextButton(enabled = !busy, onClick = { open = null }) { Text("Cancel") } },
+            )
+        }
+    }
+
     @Composable
     private fun FilterCard(api: Api) {
         val context = LocalContext.current
@@ -1193,3 +1292,5 @@ object StockFeature : FeatureModule() {
         }
     }
 }
+
+private fun num(d: Double): String = if (d.isNaN()) "-" else if (d % 1.0 == 0.0) "%.0f".format(d) else d.toBigDecimal().stripTrailingZeros().toPlainString()
