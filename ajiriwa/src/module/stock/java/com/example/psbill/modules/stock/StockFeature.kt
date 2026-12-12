@@ -1073,13 +1073,17 @@ object StockFeature : FeatureModule() {
             },
             dismissButton = {
                 Row {
-                    if (action == "FRESH_START" && item.optBoolean("meter_enabled")) TextButton(enabled = !saving && freshReason.isNotBlank() && (freshReason != "other" || note.isNotBlank()), onClick = {
-                        // owner 2026-12-08: nothing to type - the attendant's next reading becomes the new start
+                    if (action == "FRESH_START" && item.optBoolean("meter_enabled")) TextButton(enabled = !saving && amount.isNotBlank() && freshReason.isNotBlank() && (freshReason != "other" || note.isNotBlank()), onClick = {
+                        // owner 2026-12-12: the tank levels are set now; the attendant's next reading starts the meter
                         saving = true
                         scope.launch {
-                            runCatching { api.post("/items/${item.getString("id")}/fresh-start", JSONObject().put("next_reading", true).put("note", note).put("reason", freshReason)) }
+                            runCatching { api.post("/items/${item.getString("id")}/fresh-start", JSONObject().put("next_reading", true).put("note", note).put("reason", freshReason)
+                                .put("storage", amount).apply {
+                                    if (amount2.isNotBlank()) put("ready", amount2)
+                                    if (cap1.isNotBlank()) put("storage_capacity", cap1); if (cap2.isNotBlank()) put("ready_capacity", cap2)
+                                }) }
                                 .onSuccess {
-                                    Toast.makeText(context, "The next meter reading starts the books again. The one after it is checked against the orders.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, "Tanks set now. The next meter reading starts the meter again; the one after it is checked against the orders.", Toast.LENGTH_LONG).show()
                                     onDone()
                                 }.onFailure { e -> Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
                             saving = false
