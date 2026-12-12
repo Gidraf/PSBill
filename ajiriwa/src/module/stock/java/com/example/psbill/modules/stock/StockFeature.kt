@@ -484,7 +484,7 @@ object StockFeature : FeatureModule() {
      * wheels (100 L / 10 L / 1 L). Starts at the last reading — roll the wheels that moved.
      */
     @Composable
-    private fun MeterFace(last: Double?, red: Int, unit: String, onChange: (String) -> Unit) {
+    private fun MeterFace(last: Double?, red: Int, unit: String, allowSame: Boolean = false, onChange: (String) -> Unit) {
         val black = maxOf(5, (last ?: 0.0).toLong().toString().length)
         val start = remember(last, red) {
             val scaled = Math.round((last ?: 0.0) * Math.pow(10.0, red.toDouble()))
@@ -495,7 +495,8 @@ object StockFeature : FeatureModule() {
             val s = digits.joinToString("")
             val whole = s.take(black).toLong().toString()
             val reading = if (red > 0) "$whole.${s.drop(black)}" else whole
-            onChange(if (digits == start) "" else reading)
+            // a fresh start is a first reading: the dials as they are count too (never compared with the old one)
+            onChange(if (digits == start && !allowSame) "" else reading)
         }
         fun bump(i: Int, by: Int) { digits = digits.mapIndexed { j, d -> if (j == i) ((d + by) % 10 + 10) % 10 else d } }
         Column(
@@ -983,7 +984,7 @@ object StockFeature : FeatureModule() {
                                 val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
                                 val faceDecimals = decimals ?: if (mu == "m3") 1 else null
                                 Text("Meter reading now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                if (faceDecimals != null) MeterFace(item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu) { reading = it }
+                                if (faceDecimals != null) MeterFace(item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu, allowSame = true) { reading = it }
                                 else OutlinedTextField(reading, { reading = it }, label = { Text("Meter now shows ($mu)") }, keyboardOptions = num, singleLine = true)
                             }
                         }
