@@ -892,6 +892,8 @@ object StockFeature : FeatureModule() {
         var cap1 by remember { mutableStateOf(v("storage_capacity")) }
         var cap2 by remember { mutableStateOf(v("ready_capacity")) }
         var note by remember { mutableStateOf("") }
+        // owner 2026-12-12: every fresh start has a reason (server stock_ledger.FRESH_REASONS), shown on its reading
+        var freshReason by remember { mutableStateOf("") }
         var reading by remember { mutableStateOf("") }
         var reason by remember { mutableStateOf(if (item.optString("kind") == "BULK") "LEAK" else "SPOILED") }
         var bucket by remember { mutableStateOf(if (action in listOf("RESTOCK", "BACKWASH")) "storage" else "ready") }
@@ -972,6 +974,14 @@ object StockFeature : FeatureModule() {
                         }
                         "FRESH_START" -> {
                             // owner 2026-12-07: a milestone - measured levels + today's meter reading start the books again
+                            Text("Why start fresh?", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("wrong_readings" to "Wrong readings", "meter_replaced" to "Meter replaced", "levels_wrong" to "Levels wrong",
+                                    "tanks_cleaned" to "Tanks cleaned", "new_setup" to "New setup", "other" to "Other").forEach { (k, l) ->
+                                    FilterChip(selected = freshReason == k, onClick = { freshReason = k }, label = { Text(l) })
+                                }
+                            }
+                            if (freshReason == "other") Text("Write the reason in the note.", fontSize = 12.sp, color = AjiriwaColors.TextMuted)
                             Text("Measure the tanks and read the meter now. These become the new starting point: nothing before " +
                                 "today counts as missing or as water from nowhere, and every reading from now is checked against the orders.",
                                 fontSize = 12.sp, color = AjiriwaColors.TextMuted)
@@ -1013,6 +1023,7 @@ object StockFeature : FeatureModule() {
             },
             confirmButton = {
                 TextButton(enabled = !saving && (if (action == "FRESH_START") amount.isNotBlank() && (!item.optBoolean("meter_enabled") || reading.isNotBlank())
+                        && freshReason.isNotBlank() && (freshReason != "other" || note.isNotBlank())
                         else amount.isNotBlank() || (action in listOf("STOCK_TAKE", "EDIT") && amount2.isNotBlank())), onClick = {
                     saving = true
                     scope.launch {
@@ -1031,7 +1042,7 @@ object StockFeature : FeatureModule() {
                                     put("storage", amount); if (amount2.isNotBlank()) put("ready", amount2)
                                     if (reading.isNotBlank()) put("reading", reading)
                                     if (cap1.isNotBlank()) put("storage_capacity", cap1); if (cap2.isNotBlank()) put("ready_capacity", cap2)
-                                    put("note", note)
+                                    put("note", note); put("reason", freshReason)
                                 }).also { r ->
                                     r.put("message", "Started fresh: ${fmt(r.optDouble("storage"))} $unit in storage, ${fmt(r.optDouble("ready"))} $unit ready" +
                                         (if (r.isNull("reading")) "" else ", meter at ${fmt(r.optDouble("reading"))}") + ". Counting from now.")
@@ -1058,11 +1069,11 @@ object StockFeature : FeatureModule() {
             },
             dismissButton = {
                 Row {
-                    if (action == "FRESH_START" && item.optBoolean("meter_enabled")) TextButton(enabled = !saving, onClick = {
+                    if (action == "FRESH_START" && item.optBoolean("meter_enabled")) TextButton(enabled = !saving && freshReason.isNotBlank() && (freshReason != "other" || note.isNotBlank()), onClick = {
                         // owner 2026-12-08: nothing to type - the attendant's next reading becomes the new start
                         saving = true
                         scope.launch {
-                            runCatching { api.post("/items/${item.getString("id")}/fresh-start", JSONObject().put("next_reading", true).put("note", note)) }
+                            runCatching { api.post("/items/${item.getString("id")}/fresh-start", JSONObject().put("next_reading", true).put("note", note).put("reason", freshReason)) }
                                 .onSuccess {
                                     Toast.makeText(context, "The next meter reading starts the books again. The one after it is checked against the orders.", Toast.LENGTH_LONG).show()
                                     onDone()
