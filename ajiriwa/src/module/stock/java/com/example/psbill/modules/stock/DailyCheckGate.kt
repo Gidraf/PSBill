@@ -255,7 +255,13 @@ private fun DailyCheckScreen(
     }
     val cashMissing = cashOnly && cashText.toDoubleOrNull() == null
     val noPhoto = meters.filter { needsPhoto(it) && shots[it.getString("item_id")] == null }
-    val ready = missing.isEmpty() && !cashMissing && noPhoto.isEmpty()
+    // owner 2026-12-08: the first reading / a fresh start sets where the tank books start - the attendant checks the
+    // water in the tank(s) with it (the system may say 10,000 L when there is far less); after that only the owner
+    val levels = remember(dayKey) { mutableStateMapOf<String, Pair<String, String>>() }
+    val levelOk = remember(dayKey) { mutableStateMapOf<String, Boolean>() }
+    fun levelOf(m: JSONObject) = m.optJSONObject("confirm_level")
+    val noLevel = meters.filter { levelOf(it) != null && levelOk[it.getString("item_id")] != true }
+    val ready = missing.isEmpty() && !cashMissing && noPhoto.isEmpty() && noLevel.isEmpty()
 
     Box(
         Modifier.fillMaxSize().background(AjiriwaColors.Canvas)
@@ -276,6 +282,12 @@ private fun DailyCheckScreen(
                 val id = m.getString("item_id")
                 MeterCard(m, onReading = { readings[id] = it }, notMoved = notMoved[id] == true, onNotMoved = { notMoved[id] = it })
                 if (photoMode != "off") MeterPhotoRow(m, shots[id], readings[id], needsPhoto(m), id in photoAsked) { scanning = m }
+                levelOf(m)?.let { lv ->
+                    val cur = levels[id] ?: (num(lv.optDouble("storage")) to num(lv.optDouble("ready")))
+                    TankLevelCard(lv, cur.first, cur.second, levelOk[id] == true,
+                        onChange = { st, rd -> levels[id] = st to rd; levelOk[id] = false },
+                        onOk = { levelOk[id] = it })
+                }
             }
             if (cash != null) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AjiriwaColors.Surface).padding(14.dp),
@@ -317,14 +329,21 @@ private fun DailyCheckScreen(
                         if (!cashOnly) body.put("readings", JSONArray().apply {
                             meters.forEach { m ->
                                 val id = m.getString("item_id")
-                                put(JSONObject().put("item_id", id).put("reading", readings[id])
+                                val row = JSONObject().put("item_id", id).put("reading", readings[id])
                                     .put("confirm", id in confirm).put("app_read", shots[id]?.read ?: JSONObject.NULL)
-                                    .put("client_ref", "daily:${status.optString("day")}:$id:${UUID.randomUUID()}"))
+                                    .put("client_ref", "daily:${status.optString("day")}:$id:${UUID.randomUUID()}")
+                                levelOf(m)?.let { lv ->
+                                    val cur = levels[id]
+                                    row.put("levels", if (cur == null) JSONObject().put("ok", true) else JSONObject()
+                                        .put("storage", cur.first.ifBlank { JSONObject.NULL })
+                                        .put("ready", if (lv.optBoolean("one_tank")) JSONObject.NULL else cur.second.ifBlank { JSONObject.NULL }))
+                                }
+                                put(row)
                             }
                         })
                         if (cashOnly && cash != null && cashText.isNotBlank()) body.put("cash", JSONObject().put("day", cash.optString("day")).put("amount", cashText))
                         // this app takes meter photos: a reading that does not add up is saved with one, not confirmed
-                        if (!cashOnly) body.put("can_photo", true)
+                        if (!cashOnly) body.put("can_photo", true).put("can_level", true)
                         val withPhotos = shots.filterKeys { id -> meters.any { it.getString("item_id") == id } }
                         runCatching { if (withPhotos.isEmpty()) DailyApi.send(ctx, body) else DailyApi.sendWithPhotos(ctx, body, withPhotos) }.onSuccess { r ->
                             val errs = r.optJSONArray("errors").objects()
@@ -361,6 +380,7 @@ private fun DailyCheckScreen(
                 when {
                     lower.isNotEmpty() -> "${lower.joinToString { it.optString("name") }}: the reading is lower than the last one. Check every number."
                     missing.isNotEmpty() -> "Set the meter for ${missing.joinToString { it.optString("name") }}."
+                    noLevel.isNotEmpty() -> "Check the water in the tank for ${noLevel.joinToString { it.optString("name") }}."
                     noPhoto.isNotEmpty() -> "Take a photo of the meter for ${noPhoto.joinToString { it.optString("name") }}."
                     else -> "Enter the cash counted."
                 }, color = AjiriwaColors.TextMuted, fontSize = 12.sp,
@@ -372,6 +392,38 @@ private fun DailyCheckScreen(
                 shots[m.getString("item_id")] = shot
                 scanning = null
             }, onClose = { scanning = null })
+        }
+    }
+}
+
+private fun num(d: Double): String = if (d.isNaN()) "" else if (d % 1.0 == 0.0) "%.0f".format(d) else d.toString()
+
+/** The tank levels the books start from (first reading / start fresh): shown as the system holds them, editable,
+ *  and saved only once the attendant says they checked the tank. */
+@Composable
+private fun TankLevelCard(lv: JSONObject, storage: String, ready: String, ok: Boolean,
+                          onChange: (String, String) -> Unit, onOk: (Boolean) -> Unit) {
+    val unit = lv.optString("unit").takeIf { it.isNotBlank() && it != "null" } ?: "L"
+    val one = lv.optBoolean("one_tank")
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AjiriwaColors.Surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Water in the tank${if (one) "" else "s"} now", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(lv.optString("text").ifBlank { "This reading starts the meter's books. Check the water in the tank before saving." },
+            color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+        @Composable fun field(label: String, value: String, cap: Double, set: (String) -> Unit) {
+            val v = value.toDoubleOrNull()
+            OutlinedTextField(value, { t -> set(t.filter { it.isDigit() || it == '.' }) },
+                label = { Text(label + (if (!cap.isNaN()) " (holds ${num(cap)} $unit)" else "")) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            if (v != null && !cap.isNaN() && v > cap * 1.05) Text("More than the tank holds", color = AjiriwaColors.Danger, fontSize = 12.sp)
+            else if (v != null && !cap.isNaN() && cap > 0 && v >= cap) Text("Is the tank really full? Look inside before saving.",
+                color = Color(0xFFB45309), fontSize = 12.sp)
+        }
+        field(if (one) "Water in the tank ($unit)" else "Storage / raw tank ($unit)", storage, lv.optDouble("storage_capacity")) { onChange(it, ready) }
+        if (!one) field("Purified tank ($unit)", ready, lv.optDouble("ready_capacity")) { onChange(storage, it) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onOk(!ok) }) {
+            Checkbox(checked = ok, onCheckedChange = onOk)
+            Text("I looked at the tank${if (one) "" else "s"}: these are right", color = AjiriwaColors.TextPrimary, fontSize = 14.sp)
         }
     }
 }
