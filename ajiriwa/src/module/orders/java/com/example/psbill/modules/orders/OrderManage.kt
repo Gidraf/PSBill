@@ -111,21 +111,24 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
             done(ok, t, c, "Marked delivered", ::markDelivered)
         }
     }
-    // after the product picker (owner 2026-12-13): the order is read again so the products show, then what was picked
-    fun afterProducts(next: String, then: (() -> Unit)? = null) {
-        Toast.makeText(context, "Products saved", Toast.LENGTH_SHORT).show()
-        tab = 0; reload(); onChanged()
-        when (next) {
-            "paid" -> if (then != null) then() else tab = 1      // the payment form, balance filled in
-            "delivered" -> markDelivered()
-        }
-    }
     fun markPaid(method: String, amount: Double, codeTxt: String) {
         busy = true
         orderCall(base, headers(), "/api/v1/shop/orders/$orderId/payment", "POST", JSONObject().apply {
             put("method", method); put("amount", amount)
             if (codeTxt.isNotBlank()) put("transaction_code", codeTxt.trim().uppercase())
         }) { ok, t, c -> done(ok, t, c, "Marked as paid") { markPaid(method, amount, codeTxt) } }
+    }
+    // after the product picker (owner 2026-12-13): the order is read again so the products show, then what was picked
+    fun afterProducts(next: String, then: (() -> Unit)? = null) {
+        Toast.makeText(context, "Products saved", Toast.LENGTH_SHORT).show()
+        tab = 0; reload(); onChanged()
+        val auto = autoMpesaCode(d)
+        when (next) {
+            // paid by M-Pesa from the SMS: marked paid with that code at once; else the payment form
+            "paid" -> if (then != null) then() else if (auto != null)
+                markPaid("MPESA", orderBalance(d).takeIf { it > 0 } ?: d.optDouble("amount", 0.0), auto) else tab = 1
+            "delivered" -> markDelivered()
+        }
     }
 
     AlertDialog(
@@ -153,10 +156,13 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
                 if (editable) {
                     // One tap: the customer paid this order in cash -> paid + delivered (cash_sale with order_id);
                     // without products the picker opens first (409 NEEDS_PRODUCTS), then it runs again
+                    val auto = autoMpesaCode(d)
                     Button(enabled = !busy, onClick = {
-                        if ((d.optJSONArray("item")?.length() ?: 0) == 0) productsAsk = null to ::paidCash else paidCash()
+                        val go: () -> Unit = if (auto != null) ::markDelivered else ::paidCash
+                        if ((d.optJSONArray("item")?.length() ?: 0) == 0) productsAsk = null to go else go()
                     }, colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success), modifier = Modifier.fillMaxWidth()) {
-                        Text("Paid cash - deliver")
+                        // an order paid by M-Pesa (found from the SMS) is never turned into cash
+                        Text(if (auto != null) "Paid by M-Pesa ($auto) - deliver" else "Paid cash - deliver")
                     }
                 }
                 when (tab) {
@@ -320,8 +326,19 @@ internal fun orderBalance(order: JSONObject): Double {
 @Composable
 private fun PaymentForm(order: JSONObject, busy: Boolean, save: (String, Double, String) -> Unit) {
     val balance = orderBalance(order)
-    var method by remember { mutableStateOf(order.optString("payment_method").uppercase().takeIf { it in listOf("CASH", "MPESA", "OTHER") } ?: "CASH") }
+    val auto = autoMpesaCode(order)
     var amount by remember(balance) { mutableStateOf(if (balance > 0) "%.0f".format(balance) else order.optString("amount")) }
+    if (auto != null) {
+        // found from the M-Pesa SMS (owner 2026-12-13): it is M-Pesa with this code - never cash, nothing to type
+        Text("Paid by M-Pesa: $auto", color = AjiriwaColors.Success, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(if (balance > 0) "Still to pay: KSh ${"%,.0f".format(balance)}" else "Fully paid",
+            color = if (balance > 0) AjiriwaColors.TextPrimary else AjiriwaColors.Success, fontSize = 13.sp)
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+            save("MPESA", amount.toDoubleOrNull()?.takeIf { it > 0 } ?: order.optDouble("amount", 0.0), auto)
+        }) { Text("Mark as paid (M-Pesa $auto)") }
+        return
+    }
+    var method by remember { mutableStateOf(order.optString("payment_method").uppercase().takeIf { it in listOf("CASH", "MPESA", "OTHER") } ?: "CASH") }
     var code by remember { mutableStateOf("") }
     val codes = (order.optJSONObject("order_metadata")?.optJSONArray("mpesa_codes"))?.let { a -> (0 until a.length()).map { a.optString(it) } }
         .orEmpty().filter { it.isNotBlank() && it != "null" && !it.startsWith("CASH-") } +
@@ -430,3 +447,25 @@ private fun RiderPayForm(current: JSONObject?, busy: Boolean, save: (JSONObject)
         Text("Remove rider pay", color = AjiriwaColors.Danger)
     }
 }
+
+/**
+ * The M-Pesa code the server found for this order from the SMS (owner 2026-12-13): such an order is M-Pesa and never
+ * cash, and nobody types its code. Server field `auto_mpesa_code` (order_kinds.auto_mpesa_code), else the same rule
+ * on order_metadata for older servers. Pure (tested).
+ */
+internal fun autoMpesaCode(order: JSONObject): String? {
+    order.optString("auto_mpesa_code").takeIf { it.isNotBlank() && it != "null" }?.let { return it.uppercase() }
+    val m = order.optJSONObject("order_metadata") ?: return null
+    m.optJSONObject("mpesa")?.optString("txid")?.takeIf { it.isNotBlank() && it != "null" }?.let { return it.uppercase() }
+    val tx = order.optString("transactionId").takeIf { it != "null" }.orEmpty().trim().uppercase()
+    if (m.optString("source").startsWith("mpesa") && tx.isNotBlank() && !tx.startsWith("CASH-")) return tx
+    val pays = m.optJSONArray("payments") ?: return null
+    for (i in 0 until pays.length()) {
+        val p = pays.optJSONObject(i) ?: continue
+        val code = p.optString("txid").takeIf { it != "null" }.orEmpty().trim().uppercase()
+        val ch = p.optString("channel").takeIf { it.isNotBlank() && it != "null" }?.lowercase() ?: "mpesa"
+        if (code.isNotBlank() && !code.startsWith("CASH-") && p.optString("matched_by") != "staff payment" && ch in setOf("mpesa", "bank")) return code
+    }
+    return null
+}
+

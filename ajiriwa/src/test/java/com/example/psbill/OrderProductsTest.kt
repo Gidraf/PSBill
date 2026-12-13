@@ -89,4 +89,17 @@ class TanksSwitchTest {
         assertFalse(com.example.psbill.modules.stock.isWaterTank(JSONObject("""{"kind": "BULK", "category": "gas", "unit": "kg"}""")))
         assertFalse(com.example.psbill.modules.stock.isWaterTank(JSONObject("""{"kind": "UNIT", "unit": "pcs"}""")))
     }
+
+    @Test fun autoMpesaOrdersStayMpesa() {
+        val f = { o: JSONObject -> com.example.psbill.ui.screens.autoMpesaCode(o) }
+        assertEquals("UKJM82I95Q", f(JSONObject().put("auto_mpesa_code", "UKJM82I95Q")))
+        assertEquals("UKJM82I95Q", f(JSONObject().put("transactionId", "UKJM82I95Q")
+            .put("order_metadata", JSONObject().put("source", "mpesa"))))
+        assertEquals("SLK9Z8Y7X6", f(JSONObject().put("order_metadata", JSONObject().put("payments",
+            JSONArray().put(JSONObject().put("txid", "SLK9Z8Y7X6").put("channel", "mpesa").put("matched_by", "auto"))))))
+        // cash, or a code staff typed by hand: not locked
+        assertEquals(null, f(JSONObject().put("transactionId", "CASH-AB12CD34").put("order_metadata", JSONObject())))
+        assertEquals(null, f(JSONObject().put("order_metadata", JSONObject().put("payments",
+            JSONArray().put(JSONObject().put("txid", "QWE1234567").put("matched_by", "staff payment"))))))
+    }
 }
