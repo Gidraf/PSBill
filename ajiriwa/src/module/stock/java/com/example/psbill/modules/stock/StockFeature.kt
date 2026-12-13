@@ -945,9 +945,11 @@ object StockFeature : FeatureModule() {
         val unit = item.optString("unit")
         fun v(k: String) = item.optDouble(k).takeIf { !it.isNaN() }?.let { fmt(it).replace(",", "") } ?: ""
         var amount by remember { mutableStateOf(if (action == "EDIT") v("storage_qty") else "") }
-        var amount2 by remember { mutableStateOf(if (action == "EDIT") v("ready_qty") else "") }
+        // one tank (server has_ready_tank false, Tanks: one): no purified tank to fill in, count or start from
+        val oneTank = item.optString("kind") == "BULK" && !item.optBoolean("has_ready_tank", true)
+        var amount2 by remember { mutableStateOf(if (action == "EDIT" && !oneTank) v("ready_qty") else "") }
         var cap1 by remember { mutableStateOf(v("storage_capacity")) }
-        var cap2 by remember { mutableStateOf(v("ready_capacity")) }
+        var cap2 by remember { mutableStateOf(if (oneTank) "" else v("ready_capacity")) }
         var note by remember { mutableStateOf("") }
         // owner 2026-12-12: every fresh start has a reason (server stock_ledger.FRESH_REASONS), shown on its reading
         var freshReason by remember { mutableStateOf("") }
@@ -966,7 +968,8 @@ object StockFeature : FeatureModule() {
             title = { Text("$title — ${item.optString("name")}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${item.optString("storage_label")}: ${fmt(item.optDouble("storage_qty"))} $unit · ${item.optString("ready_label")}: ${fmt(item.optDouble("ready_qty"))} $unit", fontSize = 12.sp)
+                    Text("${item.optString("storage_label")}: ${fmt(item.optDouble("storage_qty"))} $unit" +
+                        (if (oneTank) "" else " · ${item.optString("ready_label")}: ${fmt(item.optDouble("ready_qty"))} $unit"), fontSize = 12.sp)
                     when (action) {
                         "METER" -> {
                             val mu = item.optString("meter_unit").takeIf { it != "null" } ?: ""
@@ -1026,8 +1029,8 @@ object StockFeature : FeatureModule() {
                             Text("Set the levels as they are now — the change is kept in the history.", fontSize = 12.sp, color = AjiriwaColors.TextMuted)
                             OutlinedTextField(amount, { amount = it }, label = { Text("${item.optString("storage_label")} ($unit)") }, keyboardOptions = num, singleLine = true)
                             OutlinedTextField(cap1, { cap1 = it }, label = { Text("${item.optString("storage_label")} capacity") }, keyboardOptions = num, singleLine = true)
-                            OutlinedTextField(amount2, { amount2 = it }, label = { Text("${item.optString("ready_label")} ($unit)") }, keyboardOptions = num, singleLine = true)
-                            OutlinedTextField(cap2, { cap2 = it }, label = { Text("${item.optString("ready_label")} capacity") }, keyboardOptions = num, singleLine = true)
+                            if (!oneTank) OutlinedTextField(amount2, { amount2 = it }, label = { Text("${item.optString("ready_label")} ($unit)") }, keyboardOptions = num, singleLine = true)
+                            if (!oneTank) OutlinedTextField(cap2, { cap2 = it }, label = { Text("${item.optString("ready_label")} capacity") }, keyboardOptions = num, singleLine = true)
                         }
                         "FRESH_START" -> {
                             // owner 2026-12-07: a milestone - measured levels + today's meter reading start the books again
@@ -1043,9 +1046,9 @@ object StockFeature : FeatureModule() {
                                 "today counts as missing or as water from nowhere, and every reading from now is checked against the orders.",
                                 fontSize = 12.sp, color = AjiriwaColors.TextMuted)
                             OutlinedTextField(cap1, { cap1 = it }, label = { Text("${item.optString("storage_label")} size ($unit)") }, keyboardOptions = num, singleLine = true)
-                            OutlinedTextField(cap2, { cap2 = it }, label = { Text("${item.optString("ready_label")} size ($unit)") }, keyboardOptions = num, singleLine = true)
+                            if (!oneTank) OutlinedTextField(cap2, { cap2 = it }, label = { Text("${item.optString("ready_label")} size ($unit)") }, keyboardOptions = num, singleLine = true)
                             OutlinedTextField(amount, { amount = it }, label = { Text("In ${item.optString("storage_label")} now ($unit)") }, keyboardOptions = num, singleLine = true)
-                            OutlinedTextField(amount2, { amount2 = it }, label = { Text("In ${item.optString("ready_label")} now ($unit)") }, keyboardOptions = num, singleLine = true)
+                            if (!oneTank) OutlinedTextField(amount2, { amount2 = it }, label = { Text("In ${item.optString("ready_label")} now ($unit)") }, keyboardOptions = num, singleLine = true)
                             if (item.optBoolean("meter_enabled")) {
                                 val mu = item.optString("meter_unit").takeIf { it != "null" } ?: ""
                                 val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
@@ -1057,7 +1060,7 @@ object StockFeature : FeatureModule() {
                         }
                         "STOCK_TAKE" -> {
                             OutlinedTextField(amount, { amount = it }, label = { Text("${item.optString("storage_label")} counted") }, keyboardOptions = num, singleLine = true)
-                            OutlinedTextField(amount2, { amount2 = it }, label = { Text("${item.optString("ready_label")} counted") }, keyboardOptions = num, singleLine = true)
+                            if (!oneTank) OutlinedTextField(amount2, { amount2 = it }, label = { Text("${item.optString("ready_label")} counted") }, keyboardOptions = num, singleLine = true)
                         }
                         else -> {
                             OutlinedTextField(amount, { amount = it }, label = { Text("Quantity ($unit)") }, keyboardOptions = num, singleLine = true)

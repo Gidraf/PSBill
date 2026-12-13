@@ -87,10 +87,19 @@ fun OrderProductsDialog(base: String, headers: () -> Headers, orderId: String, a
     var search by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(orderId) {
+    var creating by remember { mutableStateOf<String?>(null) }   // "product" | "family" | "bundle": add to the catalogue
+    var families by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    fun loadProducts(add: String? = null) {
         orderCall(base, headers(), "/api/v1/products?page=1&per_page=1000&with_bundles=1", "GET", null) { ok, text, code ->
             if (ok) products = pickerProducts(text) else problem = orderErrorText(text, code)
+            if (ok && add != null) qty = qty + (add to ((qty[add] ?: 0) + 1))   // the new one goes on the order
         }
+        orderCall(base, headers(), "/api/v1/products/parent-products?per_page=300", "GET", null) { ok, text, _ ->
+            if (ok) families = familiesOf(text)
+        }
+    }
+    LaunchedEffect(orderId) {
+        loadProducts()
         orderCall(base, headers(), "/api/v1/shop/orders/$orderId/predicted-items", "GET", null) { ok, text, _ ->
             if (!ok) return@orderCall
             val j = runCatching { JSONObject(text) }.getOrNull() ?: return@orderCall
@@ -172,6 +181,14 @@ fun OrderProductsDialog(base: String, headers: () -> Headers, orderId: String, a
                         TextButton(onClick = { bump(p.id, 1) }, contentPadding = PaddingValues(0.dp)) { Text("+", fontSize = 18.sp) }
                     }
                 }
+                // not in the list: add it to the catalogue here, then it goes on this order (owner 2026-12-13)
+                Text("Not in the list?", color = AjiriwaColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("product" to "+ Product", "family" to "+ Family", "bundle" to "+ Bundle").forEach { (k, label) ->
+                        OutlinedButton(enabled = !busy, onClick = { creating = k }, contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.weight(1f)) { Text(label, fontSize = 12.sp, maxLines = 1) }
+                    }
+                }
                 problem?.let { Text(it, color = AjiriwaColors.Danger, fontSize = 12.sp) }
             }
         },
@@ -185,7 +202,175 @@ fun OrderProductsDialog(base: String, headers: () -> Headers, orderId: String, a
                     if (!ok) { problem = orderErrorText(text, code); return@orderCall }
                     onSaved()
                 }
-            }) { Text(if (busy) "Saving..." else "Save and continue") }
+            }) { Text(if (busy) "Saving..." else saveLabel(action)) }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") } },
+    )
+    creating?.let { kind ->
+        if (kind == "bundle") NewBundleDialog(base, headers, list, onClose = { creating = null }) { id -> creating = null; loadProducts(add = id) }
+        else NewProductDialog(base, headers, families, newFamily = kind == "family", onClose = { creating = null }) { id ->
+            creating = null; loadProducts(add = id)
+        }
+    }
+}
+
+/** The save button says what happens next: "Save and complete" / "Save and mark paid" / "Save products". Pure. */
+internal fun saveLabel(action: String): String = when (action) {
+    "completed" -> "Save and complete"
+    "marked paid" -> "Save and mark paid"
+    else -> "Save products"
+}
+
+/** /products/parent-products -> families (id, name), bundles left out (they are in the product list). Pure (tested). */
+internal fun familiesOf(body: String?): List<Pair<String, String>> = runCatching {
+    val root = JSONObject(body.orEmpty().ifBlank { "{}" })
+    val arr = root.optJSONArray("data") ?: root.optJSONArray("items") ?: JSONArray()
+    (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        .filter { !it.optBoolean("is_combination") && it.optString("id").isNotBlank() && it.optString("name").isNotBlank() }
+        .map { it.optString("id") to it.optString("name") }.sortedBy { it.second.lowercase() }
+}.getOrDefault(emptyList())
+
+/** A catalogue write refused for an attendant (server staff_fence OWNER_ONLY) in plain words; other errors as sent. */
+internal fun catalogueError(text: String, code: Int): String =
+    if (code == 403) "Only the owner can add products to the catalogue. Ask the owner to add it (or sign in as the owner)."
+    else runCatching {
+        val j = JSONObject(text)
+        j.optJSONObject("errors")?.let { e -> e.keys().asSequence().firstOrNull()?.let { k -> e.optJSONArray(k)?.optString(0) ?: e.optString(k) } }
+            ?: j.optString("error").ifBlank { j.optString("message") }.ifBlank { null }
+    }.getOrNull() ?: "Not saved (HTTP $code)"
+
+/**
+ * New product (or a new family with its first product): name, price, which family (an existing one or a new name).
+ * Same endpoints as the catalogue screen: POST /products/parent-products {name} for a family, POST /products
+ * {name, price, parent_product_id}. [onMade] gets the new product id (it goes on the order).
+ */
+@Composable
+private fun NewProductDialog(base: String, headers: () -> Headers, families: List<Pair<String, String>>, newFamily: Boolean,
+                             onClose: () -> Unit, onMade: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
+    var family by remember { mutableStateOf("") }            // existing family id ("" = none)
+    var familyName by remember { mutableStateOf("") }        // a new family
+    var makeFamily by remember { mutableStateOf(newFamily) }
+    var open by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun product(familyId: String) {
+        val body = JSONObject().put("name", name.trim()).put("price", price.replace(",", "").trim()).put("is_hidden", false)
+        if (familyId.isNotBlank()) body.put("parent_product_id", familyId)
+        orderCall(base, headers(), "/api/v1/products", "POST", body) { ok, t, c ->
+            busy = false
+            if (!ok) { problem = catalogueError(t, c); return@orderCall }
+            val id = runCatching { JSONObject(t).let { it.optJSONObject("data")?.optString("id") ?: it.optString("id") } }.getOrNull().orEmpty()
+            if (id.isBlank()) problem = "Saved, but the new product was not found. Search for it in the list." else onMade(id)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        containerColor = AjiriwaColors.Surface,
+        title = { Text(if (makeFamily) "New family and product" else "New product", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (makeFamily) {
+                    OutlinedTextField(familyName, { familyName = it.take(80) }, singleLine = true, label = { Text("Family (e.g. Water, Gas)") },
+                        modifier = Modifier.fillMaxWidth())
+                    Text("The product below goes in this family.", color = AjiriwaColors.TextMuted, fontSize = 11.sp)
+                } else {
+                    Box {
+                        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Family: " + (families.firstOrNull { it.first == family }?.second ?: "none"), maxLines = 1)
+                        }
+                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            DropdownMenuItem(text = { Text("No family") }, onClick = { family = ""; open = false })
+                            families.forEach { (id, n) -> DropdownMenuItem(text = { Text(n) }, onClick = { family = id; open = false }) }
+                            DropdownMenuItem(text = { Text("+ New family", color = AjiriwaColors.Primary) }, onClick = { makeFamily = true; open = false })
+                        }
+                    }
+                }
+                OutlinedTextField(name, { name = it.take(120) }, singleLine = true, label = { Text("Product name (e.g. 20L refill)") },
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(price, { price = it.filter { c -> c.isDigit() || c == '.' } }, singleLine = true,
+                    label = { Text("Price (KSh)") }, modifier = Modifier.fillMaxWidth())
+                problem?.let { Text(it, color = AjiriwaColors.Danger, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && name.isNotBlank() && price.toDoubleOrNull() != null && (!makeFamily || familyName.isNotBlank()), onClick = {
+                busy = true; problem = null
+                if (!makeFamily) product(family)
+                else orderCall(base, headers(), "/api/v1/products/parent-products", "POST",
+                    JSONObject().put("name", familyName.trim())) { ok, t, c ->
+                    if (!ok) { busy = false; problem = catalogueError(t, c); return@orderCall }
+                    product(runCatching { JSONObject(t).optString("id") }.getOrNull().orEmpty())
+                }
+            }) { Text(if (busy) "Saving..." else "Add") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+/**
+ * New bundle: a name and its parts from the list - products and other bundles (a bundle within a bundle; the server
+ * opens nested bundles, bundles.flatten) - sold at one price (default the parts added up, like the catalogue).
+ * POST /products/parent-products {is_combination, combination_items [{type PRODUCT|PARENT, id, quantity, selling_price}]}.
+ */
+@Composable
+private fun NewBundleDialog(base: String, headers: () -> Headers, list: List<PickProduct>, onClose: () -> Unit, onMade: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
+    var parts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var search by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val picked = list.filter { (parts[it.id] ?: 0) > 0 }
+    val sum = picked.sumOf { (parts[it.id] ?: 0) * it.price }
+    fun bump(id: String, d: Int) { parts = (parts + (id to ((parts[id] ?: 0) + d).coerceAtLeast(0))).filterValues { it > 0 } }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        containerColor = AjiriwaColors.Surface,
+        title = { Text("New bundle", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it.take(120) }, singleLine = true, label = { Text("Bundle name (e.g. Family pack)") },
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(price, { price = it.filter { c -> c.isDigit() || c == '.' } }, singleLine = true,
+                    label = { Text("Price (KSh) - empty = KSh ${"%,.0f".format(sum)}") }, modifier = Modifier.fillMaxWidth())
+                Text("What is in it (products or other bundles):", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+                OutlinedTextField(search, { search = it }, singleLine = true, label = { Text("Search") }, modifier = Modifier.fillMaxWidth())
+                list.filter { search.isBlank() || it.name.contains(search, true) }.sortedBy { if ((parts[it.id] ?: 0) > 0) 0 else 1 }.take(60).forEach { p ->
+                    val q = parts[p.id] ?: 0
+                    Row(Modifier.fillMaxWidth().clickable { bump(p.id, 1) }, verticalAlignment = Alignment.CenterVertically) {
+                        Text(p.name + if (p.bundle) "  (bundle)" else "", Modifier.weight(1f), fontSize = 13.sp, color = AjiriwaColors.TextPrimary,
+                            fontWeight = if (q > 0) FontWeight.Bold else FontWeight.Normal)
+                        if (q > 0) {
+                            TextButton(onClick = { bump(p.id, -1) }, contentPadding = PaddingValues(0.dp)) { Text("−", fontSize = 18.sp) }
+                            Text("$q", fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary)
+                        }
+                        TextButton(onClick = { bump(p.id, 1) }, contentPadding = PaddingValues(0.dp)) { Text("+", fontSize = 18.sp) }
+                    }
+                }
+                problem?.let { Text(it, color = AjiriwaColors.Danger, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && name.isNotBlank() && picked.isNotEmpty(), onClick = {
+                busy = true; problem = null
+                val want = price.toDoubleOrNull() ?: sum
+                val items = JSONArray().apply {
+                    picked.forEach { put(JSONObject().put("type", if (it.bundle) "PARENT" else "PRODUCT").put("id", it.id)
+                        .put("quantity", parts[it.id]).put("selling_price", it.price).put("buying_price", 0)) }
+                }
+                orderCall(base, headers(), "/api/v1/products/parent-products", "POST", JSONObject().put("name", name.trim())
+                    .put("is_combination", true).put("combination_items", items).put("selling_price", want)) { ok, t, c ->
+                    if (!ok) { busy = false; problem = catalogueError(t, c); return@orderCall }
+                    val id = runCatching { JSONObject(t).optString("id") }.getOrNull().orEmpty()
+                    // the server prices a new bundle as its parts added up; a typed price is set right after
+                    if (id.isBlank() || Math.abs(want - sum) < 0.005) { busy = false; if (id.isBlank()) problem = "Bundle made; find it in the list." else onMade(id) }
+                    else orderCall(base, headers(), "/api/v1/products/parent-products/$id", "PUT", JSONObject().put("selling_price", want)) { _, _, _ ->
+                        busy = false; onMade(id)
+                    }
+                }
+            }) { Text(if (busy) "Saving..." else "Add bundle") }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") } },
     )

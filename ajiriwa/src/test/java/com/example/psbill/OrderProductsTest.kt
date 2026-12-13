@@ -61,6 +61,18 @@ class OrderProductsTest {
         assertEquals(300.0, orderBalance(JSONObject("""{"amount": "300"}""")), 0.0)
     }
 
+    @Test fun newCatalogueEntriesFromTheOrder() {
+        val fams = com.example.psbill.ui.screens.familiesOf("""{"data": [{"id": "f2", "name": "water"},
+            {"id": "b1", "name": "Pack", "is_combination": true}, {"id": "f1", "name": "Gas"}]}""")
+        assertEquals(listOf("f1" to "Gas", "f2" to "water"), fams)
+        assertEquals("Save and complete", com.example.psbill.ui.screens.saveLabel("completed"))
+        assertEquals("Save and mark paid", com.example.psbill.ui.screens.saveLabel("marked paid"))
+        assertEquals("Save products", com.example.psbill.ui.screens.saveLabel("saved"))
+        assertTrue(com.example.psbill.ui.screens.catalogueError("{}", 403).startsWith("Only the owner"))
+        assertEquals("A product with the same name already exists", com.example.psbill.ui.screens.catalogueError(
+            """{"errors": {"name": ["A product with the same name already exists"]}}""", 400))
+    }
+
     @Test fun bundleLinesFoldBack() {
         val items = JSONArray("""[{"product_id": "a", "quantity": 2},
             {"product_id": "x", "bundle_id": "b1", "bundle_line": "1", "bundle_qty": 1},
