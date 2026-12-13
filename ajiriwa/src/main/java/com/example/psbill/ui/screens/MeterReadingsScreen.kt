@@ -120,6 +120,18 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
                 }
             }
         }
+        // owner 2026-12-13: every reading's photo check, for the owner and those given the permission (the server
+        // leaves `checks` out for everyone else)
+        r.optJSONObject("checks")?.let { c ->
+            val red = c.optInt("red"); val amber = c.optInt("amber"); val green = c.optInt("green")
+            if (red + amber + green > 0) item {
+                Banner("Photo checks: $green correct · $amber to look at · $red need attention",
+                    if (red > 0) "Red: the photo shows another reading than the one saved. Open the reading, look at the photo and correct it."
+                    else if (amber > 0) "Amber: still being checked, no photo, the photo could not be read, or changed by the attendant."
+                    else "Every photo shows the reading that was saved.",
+                    if (red > 0) Tone.Bad else if (amber > 0) Tone.Warn else Tone.Good)
+            }
+        }
         val periods = r.arr("periods")
         if (periods.isEmpty()) item { EmptyNote("No readings yet", "Readings from the daily meter check show here.") }
         items(periods, key = { it.s("id") }) { p ->
@@ -145,6 +157,7 @@ fun MeterReadingsScreen(ctx: ModuleContext) {
                     }
                 }
                 fresh?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.Primary) }
+                p.optJSONObject("check")?.let { c -> MeterCheckLine(c) }
                 // photo first (owner 2026-12-12): what the AI read, the photo, what was saved, the range allowed
                 val ai = p.optJSONObject("ai_read")
                 if (ai != null || p.s("photo_url").isNotBlank()) {
@@ -258,3 +271,20 @@ private fun Collapsed(title: String, count: Int, rows: @Composable () -> Unit) {
     SectionHeader("$title ($count)", action = if (open) "Hide" else "Show", onAction = { open = !open })
     if (open) rows()
 }
+
+/** One reading's photo check (server meter_photos.photo_check): green correct, amber look at it, red needs attention. */
+@Composable
+internal fun MeterCheckLine(c: org.json.JSONObject) {
+    val color = when (c.optString("level")) {
+        "green" -> AjiriwaColors.Success
+        "red" -> AjiriwaColors.Danger
+        else -> AjiriwaColors.Warning
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        modifier = Modifier.padding(top = Space.xs)) {
+        Tag(c.optString("label"), color)
+        Text(c.optString("text"), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary,
+            modifier = Modifier.weight(1f))
+    }
+}
+

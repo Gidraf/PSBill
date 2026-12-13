@@ -44,4 +44,57 @@ class MeterScannerTest {
         listOf(want.left to got.left, want.top to got.top, want.right to got.right, want.bottom to got.bottom)
             .forEach { (w, g) -> assertEquals(w, g, 0.001f) }
     }
+
+    // owner 2026-12-13: the camera took a wrong value - a read is only sure after many frames agree and it fits
+    private val drum = MeterHint(whole = 5, frac = 4, last = 283.1, factor = 1000.0)
+
+    @Test fun a_read_must_fit_the_meter() {
+        assertEquals(true, fitsMeter("002832941", drum))
+        assertEquals(false, fitsMeter("00283294", drum))          // a digit missed
+        assertEquals(false, fitsMeter("002802941", drum))         // lower than the last reading
+        assertEquals(false, fitsMeter("009832941", drum))         // 700 m3 in one go: a misread
+        assertEquals(true, fitsMeter("12345", MeterHint()))       // nothing known: any 4+ digits
+    }
+
+    @Test fun frames_vote_per_digit() {
+        val (win, share) = voteReads(listOf("002832941", "002832941", "008832941", "002832941", "00283294"))!!
+        assertEquals("002832941", win)
+        assertEquals(0.6f, share, 0.001f)
+    }
+
+    @Test fun sure_only_with_enough_agreeing_frames_close_up() {
+        val good = List(6) { "002832941" }
+        assertEquals("002832941", sureRead(good, drum, closeEnough = true))
+        assertNull(sureRead(good.take(5), drum, closeEnough = true))           // too few frames
+        assertNull(sureRead(good, drum, closeEnough = false))                  // too far: zoom in first
+        assertNull(sureRead(listOf("002832941", "002832947", "002832941", "002832947", "002832941", "002832947"), drum, true))
+        assertNull(sureRead(good, drum.copy(autoRead = false), true))           // pointer dials: always the AI
+    }
+
+    @Test fun zoom_advice() {
+        assertEquals("in", zoomAdvice(RectF(0.4f, 0.3f, 0.6f, 0.4f)))
+        assertEquals("ok", zoomAdvice(RectF(0.15f, 0.3f, 0.85f, 0.4f)))
+        assertEquals("out", zoomAdvice(RectF(0.0f, 0.3f, 0.85f, 0.4f)))
+        assertEquals("in", zoomAdvice(null))
+    }
+
+    @Test fun black_and_red_drums_join_into_one_window() {
+        val parts = listOf(
+            DigitPart("00283", RectF(0.20f, 0.30f, 0.50f, 0.40f)),
+            DigitPart("2941", RectF(0.53f, 0.31f, 0.78f, 0.41f)),
+            DigitPart("20230817", RectF(0.10f, 0.70f, 0.60f, 0.75f)),    // the serial number lower down
+        )
+        val f = pickWindow(parts, drum)!!
+        assertEquals("002832941", f.digits)
+        assertEquals(showRead(f.digits, drum), "00283.2941")
+    }
+
+    @Test fun a_rolling_drum_reads_the_lower_number() {
+        // the last red drum turning between 1 and 2: frames flip between both - it reads 1 and the frames agree
+        val reads = listOf("002832941", "002832942", "002832941", "002832942", "002832941", "002832942")
+        val (win, share) = voteReads(reads)!!
+        assertEquals("002832941", win)
+        assertEquals(1f, share, 0.001f)
+        assertEquals("002832949", voteReads(listOf("002832949", "002832940", "002832949", "002832940"))!!.first)   // 9 into 0 = 9
+    }
 }

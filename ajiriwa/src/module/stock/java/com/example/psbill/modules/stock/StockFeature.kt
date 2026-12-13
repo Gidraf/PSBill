@@ -90,8 +90,9 @@ object StockFeature : FeatureModule() {
         suspend fun daily() = call(Request.Builder().url("$base/daily-check"))
         /** Bundles: how many the parts make now (server stock_bundles.levels). */
         suspend fun bundles() = call(Request.Builder().url("$base/bundles"))
-        suspend fun meter(itemId: String, reading: String) = post("/daily-check", JSONObject().put("readings", JSONArray().put(
-            JSONObject().put("item_id", itemId).put("reading", reading).put("client_ref", "app:${UUID.randomUUID()}"))))
+        suspend fun meter(itemId: String, reading: String, aiReadId: String? = null) = post("/daily-check", JSONObject().put("readings", JSONArray().put(
+            JSONObject().put("item_id", itemId).put("reading", reading).put("client_ref", "app:${UUID.randomUUID()}")
+                .apply { aiReadId?.takeIf { it.isNotBlank() }?.let { put("ai_read_id", it) } })))
         private val board get() = "${ctx.baseUrl}/api/v1/water-board/${ctx.partnerId}"
         suspend fun filters() = call(Request.Builder().url("$board/filters"))
         suspend fun filterChanged() = call(Request.Builder().url("$board/filters/change").post("{}".toRequestBody(json)))
@@ -757,7 +758,7 @@ object StockFeature : FeatureModule() {
         var camera by remember { mutableStateOf<String?>(null) }   // "before" | "after"
         var busy by remember { mutableStateOf(false) }
         if (camera != null) {
-            MeterScanner(if (camera == "before") "both filters before the change" else "both filters after the change", onShot = { shot ->
+            MeterScanner(if (camera == "before") "both filters before the change" else "both filters after the change", hint = null, onShot = { shot ->
                 if (camera == "before") before = shot else after = shot
                 camera = null
             }, onClose = { camera = null })
@@ -926,6 +927,33 @@ object StockFeature : FeatureModule() {
         )
     }
 
+    /**
+     * One meter reading, photo first (owner 2026-12-13, every meter reading): the camera guides the zoom and shows the
+     * numbers it sees, the photo's reading fills the box, the attendant types any correction (faster than the wheels,
+     * which stay one tap away). What is typed is saved; the photo goes with it and the AI checks it for the owner.
+     */
+    @Composable
+    private fun PhotoReading(item: JSONObject, value: String, onValue: (String) -> Unit, photoRead: JSONObject?, photoBusy: Boolean,
+                             photoNote: String?, faceDecimals: Int?, mu: String, allowSame: Boolean = false, onTake: () -> Unit) {
+        var wheels by remember(item.optString("id")) { mutableStateOf(false) }
+        OutlinedButton(onClick = onTake, enabled = !photoBusy, modifier = Modifier.fillMaxWidth()) {
+            Text(if (photoBusy) "Reading the photo..." else if (photoRead != null) "Take the photo again" else "Take a photo of the meter")
+        }
+        photoNote?.let { Text(it, fontSize = 12.sp, color = if (photoRead != null) AjiriwaColors.TextSecondary else AjiriwaColors.Danger) }
+        photoRead?.optDouble("reading")?.takeIf { !it.isNaN() }?.let {
+            Text("The photo shows ${fmt(it)}. Check every number against the meter and correct it below.", fontSize = 12.sp, color = AjiriwaColors.TextSecondary)
+        }
+        OutlinedTextField(value, { v -> onValue(v.replace(',', '.').filter { it.isDigit() || it == '.' }) },
+            label = { Text("Meter now shows ($mu)") }, singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+        if (faceDecimals != null) {
+            TextButton(onClick = { wheels = !wheels }) { Text(if (wheels) "Hide the wheels" else "Set it with the wheels instead") }
+            if (wheels) MeterFace(value.toDoubleOrNull() ?: item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu,
+                allowSame = allowSame) { onValue(it) }
+        }
+    }
+
     @Composable
     private fun ActionDialog(api: Api, item: JSONObject, action: String, onDone: () -> Unit, onDismiss: () -> Unit) {
         val context = LocalContext.current
@@ -966,13 +994,16 @@ object StockFeature : FeatureModule() {
             MeterScanner(item.optString("name"), onShot = { shot ->
                 camera = false; photoBusy = true; photoNote = null
                 scope.launch {
-                    val r = runCatching { aiMeterRead(api.ctx, item.getString("id"), shot, fresh = true) }
+                    val r = runCatching { aiMeterRead(api.ctx, item.getString("id"), shot, fresh = action == "FRESH_START") }
                         .getOrElse { JSONObject().put("error", it.message ?: "No connection") }
                     photoBusy = false
                     photoNote = freshPhotoNote(r)
                     if (!r.has("error") && r.optString("read_id").isNotBlank()) {
                         photoRead = r
-                        r.optDouble("reading").takeIf { !it.isNaN() }?.let { reading = fmt(it).replace(",", "") }
+                        r.optDouble("reading").takeIf { !it.isNaN() }?.let { v ->
+                            val t = java.math.BigDecimal(v).stripTrailingZeros().toPlainString()
+                            if (action == "FRESH_START") reading = t else amount = t
+                        }
                     }
                 }
             }, onClose = { camera = false })
@@ -996,12 +1027,11 @@ object StockFeature : FeatureModule() {
                             val mu = item.optString("meter_unit").takeIf { it != "null" } ?: ""
                             val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
                             val faceDecimals = decimals ?: if (mu == "m3") 1 else null
+                            PhotoReading(item, amount, { amount = it }, photoRead, photoBusy, photoNote, faceDecimals, mu) { camera = true }
                             if (faceDecimals != null) {
-                                MeterFace(item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu) { amount = it }
                                 val step = item.optDouble("meter_step")
                                 if (!step.isNaN()) Text("Each red step = ${fmt(step)} $unit", fontSize = 11.sp, color = AjiriwaColors.TextMuted)
                             } else {
-                                OutlinedTextField(amount, { amount = it }, label = { Text("Meter now shows ($mu)") }, keyboardOptions = num, singleLine = true)
                             }
                             val last = item.optDouble("last_meter_reading")
                             val awaiting = item.optDouble("awaiting_meter_qty", 0.0)
@@ -1031,11 +1061,7 @@ object StockFeature : FeatureModule() {
                             val mu = item.optString("meter_unit").takeIf { it != "null" } ?: ""
                             val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
                             val faceDecimals = decimals ?: if (mu == "m3") 1 else null
-                            if (faceDecimals != null) {
-                                MeterFace(item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu) { amount = it }
-                            } else {
-                                OutlinedTextField(amount, { amount = it }, label = { Text("Meter now shows ($mu)") }, keyboardOptions = num, singleLine = true)
-                            }
+                            PhotoReading(item, amount, { amount = it }, photoRead, photoBusy, photoNote, faceDecimals, mu) { camera = true }
                             val last = item.optDouble("last_meter_reading")
                             amount.toDoubleOrNull()?.let { r ->
                                 if (!last.isNaN()) {
@@ -1075,13 +1101,7 @@ object StockFeature : FeatureModule() {
                                 val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
                                 val faceDecimals = decimals ?: if (mu == "m3") 1 else null
                                 Text("Meter reading now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                OutlinedButton(onClick = { camera = true }, enabled = !photoBusy, modifier = Modifier.fillMaxWidth()) {
-                                    Text(if (photoBusy) "Reading the photo..." else if (photoRead != null) "📷 Take the photo again" else "📷 Take a photo of the meter")
-                                }
-                                photoNote?.let { Text(it, fontSize = 12.sp, color = if (photoRead != null) AjiriwaColors.TextSecondary else AjiriwaColors.Danger) }
-                                val fromPhoto = photoRead?.optDouble("reading")?.takeIf { !it.isNaN() }
-                                if (faceDecimals != null) MeterFace(fromPhoto ?: item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu, allowSame = true) { reading = it }
-                                else OutlinedTextField(reading, { reading = it }, label = { Text("Meter now shows ($mu)") }, keyboardOptions = num, singleLine = true)
+                                PhotoReading(item, reading, { reading = it }, photoRead, photoBusy, photoNote, faceDecimals, mu, allowSame = true) { camera = true }
                             }
                         }
                         "STOCK_TAKE" -> {
@@ -1116,7 +1136,7 @@ object StockFeature : FeatureModule() {
                         val id = item.getString("id")
                         runCatching {
                             when (action) {
-                                "METER" -> api.meter(id, amount).let { r ->   // through the daily check, so it unlocks the app too
+                                "METER" -> api.meter(id, amount, photoRead?.optString("read_id")).let { r ->   // through the daily check, so it unlocks the app too
                                     r.optJSONArray("results")?.optJSONObject(0)?.let { JSONObject().put("message", it.optString("message")) } ?: r
                                 }
                                 "EDIT" -> JSONObject().apply {
@@ -1136,6 +1156,7 @@ object StockFeature : FeatureModule() {
                                 }
                                 "RECYCLE" -> api.post("/items/$id/recycle", JSONObject().apply {
                                     put("reading", amount.toDouble()); amount2.toDoubleOrNull()?.let { put("litres", it) }
+                                    photoRead?.optString("read_id")?.takeIf { it.isNotBlank() }?.let { put("ai_read_id", it) }   // the photo goes on the reading
                                     put("note", note); put("client_ref", "app:${UUID.randomUUID()}")
                                 })
                                 "STOCK_TAKE" -> JSONObject().apply {
@@ -1414,3 +1435,4 @@ internal fun freshPhotoNote(r: JSONObject): String {
     val n = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
     return "The photo shows $n. Check it below and correct it if a digit is wrong; the photo is kept with the reading."
 }
+

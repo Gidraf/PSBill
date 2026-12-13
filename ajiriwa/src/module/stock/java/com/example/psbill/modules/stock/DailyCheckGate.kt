@@ -103,8 +103,9 @@ internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: Meter
     val jpeg = "image/jpeg".toMediaType()
     val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
         addFormDataPart("item_id", itemId)
-        // the phone's own read (ML Kit) is tried first by the server: free when it adds up
-        shot.read?.takeIf { it.isNotBlank() }?.let { addFormDataPart("app_read", it) }
+        // the phone's own read (ML Kit) is tried first by the server, only when the scanner was SURE of it (owner
+        // 2026-12-13: a wrong camera read was taken); else the server's own reader and then the AI read the photo
+        if (shot.sure) shot.read?.takeIf { it.isNotBlank() }?.let { addFormDataPart("app_read", it) }
         if (useAi) addFormDataPart("use_ai", "1")
         if (fresh) addFormDataPart("fresh", "1")   // Start fresh: a first reading, never kept above the old one
         addFormDataPart("photo", shot.photo.name, shot.photo.asRequestBody(jpeg))
@@ -364,7 +365,7 @@ private fun DailyCheckScreen(
     // 'the last reading was wrong - save mine' (the owner balances the gap) / 'save what the photo shows'
     val readyBase = missing.isEmpty() && !cashMissing && noPhoto.isEmpty() && noLevel.isEmpty() && noAi.isEmpty() &&
         aiBusy == null
-    val ready = readyBase && outOfRange.isEmpty() && lower.isEmpty()
+    val ready = readyBase && lower.isEmpty()
 
     Box(
         Modifier.fillMaxSize().background(AjiriwaColors.Canvas)
@@ -396,11 +397,16 @@ private fun DailyCheckScreen(
                                 aiBusy = null
                             }
                         } })
-                    if (aiReads[id] != null) MeterCard(m, onReading = { readings[id] = it }, notMoved = notMoved[id] == true,
-                        onNotMoved = { notMoved[id] = it },
-                        start = aiReads[id]?.optDouble("reading")?.takeIf { !it.isNaN() && aiId(id) != null })
+                    // owner 2026-12-13: what the photo shows fills the box; the attendant corrects it by typing
+                    LaunchedEffect(aiReads[id]?.optString("read_id")) {
+                        aiReads[id]?.optDouble("reading")?.takeIf { !it.isNaN() && aiId(id) != null }?.let { readings[id] = num(it) }
+                    }
+                    if (aiReads[id] != null) ReadingEntry(m, readings[id], aiReads[id]?.optDouble("reading")?.takeIf { !it.isNaN() },
+                        notMoved = notMoved[id] == true, onNotMoved = { notMoved[id] = it }) { readings[id] = it }
                 } else {
-                    MeterCard(m, onReading = { readings[id] = it }, notMoved = notMoved[id] == true, onNotMoved = { notMoved[id] = it })
+                    ReadingEntry(m, readings[id], meterValue(shots[id]?.read, m.optJSONObject("design")?.optInt("whole") ?: 0,
+                        m.optJSONObject("design")?.optInt("frac") ?: 0)?.toDouble(),
+                        notMoved = notMoved[id] == true, onNotMoved = { notMoved[id] = it }) { readings[id] = it }
                     if (photoMode != "off") MeterPhotoRow(m, shots[id], readings[id], needsPhoto(m), id in photoAsked) { scanning = m }
                 }
                 levelOf(m)?.let { lv ->
@@ -523,6 +529,8 @@ private fun DailyCheckScreen(
                     enabled = !saving, modifier = Modifier.fillMaxWidth().height(52.dp),
                     onClick = { save(emptySet(), usePhoto = outOfRange.map { it.getString("item_id") }.toSet()) },
                 ) { Text("Save what the photo shows ($shown)", fontSize = 15.sp) }
+                Text("Or save what you typed: the owner sees the photo and what it shows next to your reading.",
+                    color = AjiriwaColors.TextMuted, fontSize = 12.sp)
             }
             if (!cashOnly && readyBase && outOfRange.isEmpty() && lower.isNotEmpty()) {
                 Button(
@@ -560,7 +568,7 @@ private fun DailyCheckScreen(
             if (onClose != null) TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(notNowLabel ?: "Not now") }
         }
         scanning?.let { m ->
-            MeterScanner(m.optString("name"), onShot = { shot ->
+            MeterScanner(m.optString("name"), hint = MeterHint.of(m, m.optDouble("last_reading").takeIf { !it.isNaN() }), onShot = { shot ->
                 val id = m.getString("item_id")
                 shots[id] = shot
                 scanning = null
@@ -579,6 +587,43 @@ private fun DailyCheckScreen(
             }, onClose = { scanning = null })
         }
     }
+}
+
+/**
+ * The meter reading as a number to TYPE (owner 2026-12-13: faster than turning the wheels). It starts with what the
+ * photo shows (`suggested`); the attendant checks it against the meter and corrects any number. The wheels are still
+ * there for whoever prefers them.
+ */
+@Composable
+private fun ReadingEntry(m: JSONObject, value: String?, suggested: Double?, notMoved: Boolean, onNotMoved: (Boolean) -> Unit,
+                         onChange: (String) -> Unit) {
+    val unit = m.optString("meter_unit").takeIf { it.isNotBlank() && it != "null" } ?: "m3"
+    val last = m.optDouble("last_reading").takeIf { !it.isNaN() }
+    var wheels by remember(m.optString("item_id")) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AjiriwaColors.Surface).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${m.optString("name")}  -  the reading ($unit)", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        if (suggested != null) Text("The photo shows ${num(suggested)}. Check every number against the meter and correct it if needed.",
+            color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
+        OutlinedTextField(value.orEmpty(), { v -> onChange(v.replace(',', '.').filter { it.isDigit() || it == '.' }) },
+            label = { Text("Meter reading ($unit)") }, singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 22.sp, fontWeight = FontWeight.Bold),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+        if (last != null) {
+            Text("Last reading ${num(last)} $unit" + (value?.toDoubleOrNull()?.let { v ->
+                val f = m.optDouble("factor").takeIf { !it.isNaN() && it > 0 } ?: if (unit.lowercase() in listOf("m3", "m³")) 1000.0 else 1.0
+                if (v >= last) "  -  ${"%,.0f".format((v - last) * f)} L since" else "" } ?: ""),
+                color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+            if (value?.toBigDecimalOrNull()?.compareTo(last.toBigDecimal()) == 0)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onNotMoved(!notMoved) }) {
+                    Checkbox(checked = notMoved, onCheckedChange = onNotMoved)
+                    Text("The meter has not moved", color = AjiriwaColors.TextPrimary, fontSize = 14.sp)
+                }
+        }
+        TextButton(onClick = { wheels = !wheels }) { Text(if (wheels) "Hide the wheels" else "Set it with the wheels instead") }
+    }
+    if (wheels) MeterCard(m, onReading = onChange, notMoved = notMoved, onNotMoved = onNotMoved,
+        start = value?.toDoubleOrNull() ?: suggested)
 }
 
 private fun num(d: Double): String = if (d.isNaN()) "" else if (d % 1.0 == 0.0) "%.0f".format(d) else d.toString()
