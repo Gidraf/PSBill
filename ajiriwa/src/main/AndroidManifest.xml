@@ -48,7 +48,11 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:windowSoftInputMode="adjustResize">
+            <!-- configChanges (owner 2026-12-13): turning the phone (or folding it, dark mode, a keyboard) used to
+                 rebuild the activity and the app came back on the home page with forms emptied; Compose redraws
+                 for the new size instead and every open page, dialog and typed value stays. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
