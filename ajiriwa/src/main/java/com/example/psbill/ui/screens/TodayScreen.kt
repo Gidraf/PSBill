@@ -261,6 +261,15 @@ private fun TrendsCard(t: JSONObject) {
                 else -> { LegendDot(AjiriwaColors.Series[0], "Sales"); LegendDot(AjiriwaColors.Series[3], "Expected") }
             }
         }
+        if (metric == "money") {
+            val tot = t.obj("totals")
+            if (tot != null && tot.has("money_mpesa_code")) {
+                Spacer(Modifier.height(Space.xs))
+                Text("Sales ${Fmt.kes(tot.d("money") ?: 0.0)} · with M-Pesa code ${Fmt.kes(tot.d("money_mpesa_code") ?: 0.0)} · " +
+                    "no code (cash / typed) ${Fmt.kes(tot.d("money_no_code") ?: 0.0)}",
+                    style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+            }
+        }
     }
 }
 
