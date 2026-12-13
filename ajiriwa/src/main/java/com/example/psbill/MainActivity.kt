@@ -499,6 +499,8 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         com.example.psbill.ui.theme.BrandPrefs.save(context, brand)
                         if (brand.has("maps")) com.example.psbill.ui.components.MapTiles.save(context, brand.optJSONObject("maps"))
+                        // our own tiles (null while our tileserver is down -> MapTiler / CARTO); older servers omit it
+                        if (brand.has("tile_server")) com.example.psbill.ui.components.MapTiles.saveOwn(context, brand.optJSONObject("tile_server"))
                     }
                 }
             })

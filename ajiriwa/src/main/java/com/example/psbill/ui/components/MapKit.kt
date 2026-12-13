@@ -23,10 +23,14 @@ import org.osmdroid.views.overlay.Polygon
 data class MapPin(val lat: Double, val lng: Double, val title: String, val color: Color, val subtitle: String? = null, val big: Boolean = false)
 
 /**
- * Map tiles. With a key set on the server (env MAPTILER_API_KEY -> GET /api/v1/app-brand "maps") the app draws
- * MapTiler's streets map (sharper labels, buildings, retina tiles; a dark style in dark mode). Without a key:
- * CARTO's free OpenStreetMap basemap (Voyager, or Dark Matter in dark mode). OpenStreetMap's own volunteer servers
- * blocked the app with 403 "Access blocked" tiles (2026-12-06). Each style has its own source name = its own tile cache.
+ * Map tiles, best first:
+ * 1. OUR OWN tiles (owner 2026-12-13): GET /api/v1/app-brand "tile_server" = Kenya raster tiles from our server
+ *    (api.ajiriwa.gidraf.dev/tiles/app/...). nginx serves them only to a signed-in app: we send this login's JWT as
+ *    "Authorization: Bearer", and ONLY while our tiles are the source (never to CARTO / MapTiler). No key needed.
+ * 2. With a key set on the server (env MAPTILER_API_KEY -> "maps"): MapTiler's streets map.
+ * 3. CARTO's free OpenStreetMap basemap (Voyager, or Dark Matter in dark mode); also whenever the server says our
+ *    tileserver is down (tile_server null). OpenStreetMap's own servers blocked the app with 403 (2026-12-06).
+ * Each style has its own source name = its own tile cache.
  */
 object MapTiles {
     private const val PREFS = "AjiriwaMaps"
@@ -35,11 +39,31 @@ object MapTiles {
     @Volatile private var attribution: String = ""
     @Volatile private var maxZoom: Int = 20
     @Volatile private var tileSize: Int = 256
+    @Volatile private var ownLight: String = ""
+    @Volatile private var ownDark: String = ""
+    @Volatile private var ownAttribution: String = ""
+    @Volatile private var ownMaxZoom: Int = 19
+    @Volatile private var token: () -> String = { "" }
 
     fun load(context: Context) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         light = p.getString("light", "") ?: ""; dark = p.getString("dark", "") ?: ""
         attribution = p.getString("attribution", "") ?: ""; maxZoom = p.getInt("max_zoom", 20); tileSize = p.getInt("tile_size", 256)
+        ownLight = p.getString("own_light", "") ?: ""; ownDark = p.getString("own_dark", "") ?: ""
+        ownAttribution = p.getString("own_attribution", "") ?: ""; ownMaxZoom = p.getInt("own_max_zoom", 19)
+        val app = context.applicationContext
+        token = { com.example.psbill.core.DeviceIdentity.token(app) }
+    }
+
+    /** The "tile_server" object of /api/v1/app-brand: our own tiles, null while our tileserver is down. */
+    fun saveOwn(context: Context, own: org.json.JSONObject?) {
+        val ok = own != null && own.optString("auth") == "bearer"
+        ownLight = if (ok) own!!.optString("tiles").takeIf { it.startsWith("https://") } ?: "" else ""
+        ownDark = if (ok) own!!.optString("dark_tiles").takeIf { it.startsWith("https://") } ?: "" else ""
+        ownAttribution = own?.optString("attribution").orEmpty()
+        ownMaxZoom = own?.optInt("max_zoom", 19) ?: 19
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("own_light", ownLight)
+            .putString("own_dark", ownDark).putString("own_attribution", ownAttribution).putInt("own_max_zoom", ownMaxZoom).apply()
     }
 
     /** The "maps" object of /api/v1/app-brand (null / no tiles = the free basemap). */
@@ -70,7 +94,21 @@ object MapTiles {
         "© OpenStreetMap contributors © CARTO",
     )
 
+    /** osmdroid sends the same extra headers to every tile server: the login only while our tiles are the source. */
+    private fun bearer(on: Boolean) {
+        val headers = Configuration.getInstance().additionalHttpRequestProperties
+        val t = if (on) token() else ""
+        if (t.isNotBlank()) headers["Authorization"] = "Bearer $t" else headers.remove("Authorization")
+    }
+
     fun source(darkMode: Boolean): org.osmdroid.tileprovider.tilesource.ITileSource {
+        val own = if (darkMode && ownDark.isNotBlank()) ownDark else ownLight
+        bearer(own.isNotBlank())
+        if (own.isNotBlank()) {
+            // light and dark are separate caches; the URL holds no secret (the login goes in the header)
+            val name = "Ajiriwa" + Integer.toHexString(own.hashCode())
+            return Template(name, own, ownMaxZoom, 256, ownAttribution.ifBlank { "© OpenMapTiles © OpenStreetMap contributors" })
+        }
         val t = if (darkMode && dark.isNotBlank()) dark else light
         if (t.isNotBlank()) {
             val name = "Keyed" + Integer.toHexString(t.substringBefore("?").hashCode())
@@ -80,11 +118,11 @@ object MapTiles {
     }
 }
 
-/** The tiles for the current theme (keyed when the server gives a key). */
+/** The tiles for the current theme (ours when the server has them up, else keyed MapTiler, else CARTO). */
 val AjiriwaTiles: org.osmdroid.tileprovider.tilesource.ITileSource
     get() = MapTiles.source(com.example.psbill.ui.theme.AjiriwaColors.isDark)
 
-/** Attribution in the corner (required by OpenStreetMap + CARTO). */
+/** Attribution in the corner (required by OpenStreetMap, OpenMapTiles and CARTO). */
 fun MapView.withAttribution(): MapView = apply {
     overlays.add(org.osmdroid.views.overlay.CopyrightOverlay(context).apply { setAlignBottom(true); setAlignRight(true) })
 }
