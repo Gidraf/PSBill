@@ -139,7 +139,8 @@ internal fun sureRead(reads: List<String>, h: MeterHint, closeEnough: Boolean): 
 internal fun zoomAdvice(box: RectF?): String = when {
     box == null -> "in"
     box.width() < 0.42f -> "in"
-    box.left < 0.03f || box.right > 0.97f || box.width() > 0.9f -> "out"
+    // at the frame's edge: a number may be cut off (and only what is inside the frame is read)
+    box.left < GUIDE.left + 0.01f || box.right > GUIDE.right - 0.01f -> "out"
     else -> "ok"
 }
 
@@ -170,6 +171,28 @@ internal fun uprightToRaw(r: RectF, deg: Int): RectF = when ((deg % 360 + 360) %
     180 -> RectF(1f - r.right, 1f - r.bottom, 1f - r.left, 1f - r.top)
     270 -> RectF(1f - r.bottom, r.left, 1f - r.top, r.right)
     else -> RectF(r)
+}
+
+/** The frame drawn on the screen, as fractions of the upright camera frame (owner 2026-12-13: only the numbers inside
+ *  it are read - never the numbers on the cover, the body or a label around the meter). Wide and low, like a
+ *  meter's number window. */
+internal val GUIDE = RectF(0.06f, 0.30f, 0.94f, 0.50f)
+
+/** Pure: is this word inside the frame (at least 70% of it)? */
+internal fun inGuide(box: RectF, guide: RectF = GUIDE): Boolean {
+    val ix = minOf(box.right, guide.right) - maxOf(box.left, guide.left)
+    val iy = minOf(box.bottom, guide.bottom) - maxOf(box.top, guide.top)
+    if (ix <= 0f || iy <= 0f) return false
+    val area = box.width() * box.height()
+    return area > 0f && ix * iy >= area * 0.7f
+}
+
+/** Pure: the crop sent with the photo for meters with a row of numbers: the number window and a little around it,
+ *  kept inside the frame, so no other number on the meter is in it. */
+internal fun cropTight(box: RectF, guide: RectF = GUIDE): RectF {
+    val w = box.width(); val h = box.height()
+    return RectF(maxOf(box.left - w * 0.06f, guide.left - 0.02f, 0f), maxOf(box.top - h * 0.35f, guide.top - 0.02f, 0f),
+        minOf(box.right + w * 0.06f, guide.right + 0.02f, 1f), minOf(box.bottom + h * 0.35f, guide.bottom + 0.02f, 1f))
 }
 
 /** Pure: grow the number window to take the whole face around it (dial meters keep the red dials below it). */
@@ -243,7 +266,9 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
         ic.takePicture(ImageCapture.OutputFileOptions.Builder(photo).build(), analysisExec,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(out: ImageCapture.OutputFileResults) {
-                    val crop = box?.let { runCatching { cutCrop(photo, cropAround(it), File(dir, "meter_${stamp}_crop.jpg")) }
+                    val area = box?.let { if (hint != null && hint.autoRead) cropTight(it) else cropAround(it) }
+                        ?: if (hint != null && hint.autoRead) GUIDE else null
+                    val crop = area?.let { runCatching { cutCrop(photo, it, File(dir, "meter_${stamp}_crop.jpg")) }
                         .onFailure { e -> Log.w(TAG, "crop: ${e.message}") }.getOrNull() }
                     ContextCompat.getMainExecutor(context).execute { busy = false; onShot(MeterShot(photo, crop, read, isSure)) }
                 }
@@ -331,18 +356,24 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
             })
             // the guide frame + the number window the phone found (green = sure)
             Canvas(Modifier.fillMaxSize()) {
-                val guideW = size.width * 0.84f
-                val guideH = guideW * 0.32f
-                val gx = (size.width - guideW) / 2
-                val gy = size.height * 0.36f - guideH / 2
-                drawRoundRect(Color.White.copy(alpha = 0.8f), Offset(gx, gy), Size(guideW, guideH), CornerRadius(18f),
-                    style = Stroke(4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(24f, 16f))))
+                // FILL_CENTER: the frame is scaled to cover the view and centred
+                val scale = max(size.width / frameAspect, size.height)
+                val fw = frameAspect * scale
+                val ox = (size.width - fw) / 2
+                val oy = (size.height - scale) / 2
+                if (reading) {
+                    // everything outside the frame is dimmed: only the numbers inside it are read
+                    val gx = ox + GUIDE.left * fw; val gy = oy + GUIDE.top * scale
+                    val gw = GUIDE.width() * fw; val gh = GUIDE.height() * scale
+                    val dim = Color.Black.copy(alpha = 0.45f)
+                    drawRect(dim, Offset(0f, 0f), Size(size.width, gy))
+                    drawRect(dim, Offset(0f, gy + gh), Size(size.width, size.height - gy - gh))
+                    drawRect(dim, Offset(0f, gy), Size(gx, gh))
+                    drawRect(dim, Offset(gx + gw, gy), Size(size.width - gx - gw, gh))
+                    drawRoundRect(Color.White.copy(alpha = 0.9f), Offset(gx, gy), Size(gw, gh), CornerRadius(18f),
+                        style = Stroke(4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(24f, 16f))))
+                }
                 find?.let { f ->
-                    // FILL_CENTER: the frame is scaled to cover the view and centred
-                    val scale = max(size.width / frameAspect, size.height)
-                    val fw = frameAspect * scale
-                    val ox = (size.width - fw) / 2
-                    val oy = (size.height - scale) / 2
                     drawRoundRect(if (sure != null) Color(0xFF22C55E) else Color(0xFFFACC15),
                         Offset(ox + f.box.left * fw, oy + f.box.top * scale),
                         Size(f.box.width() * fw, f.box.height() * scale), CornerRadius(12f), style = Stroke(7f))
@@ -370,7 +401,7 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
                     !reading -> "Fit it in the frame and press Take."
                     !h.autoRead -> "Zoom in until the meter face (numbers and red dials) fills the screen, then press Take. The AI reads this meter."
                     sure != null -> "Check these numbers against the meter. If they match, take the photo."
-                    find == null -> "Point at the meter's numbers and zoom in (pinch or +) until they fill the frame."
+                    find == null -> "Put ONLY the meter's number window in the frame (not the cover or labels) and zoom in until it fills it."
                     advice == "in" -> "Zoom in closer - the numbers are too small to be sure."
                     advice == "out" -> "Zoom out a little - every number must be inside the frame."
                     else -> "Hold still... reading (${minOf(reads.size, SURE_FRAMES)}/$SURE_FRAMES)"
@@ -430,7 +461,8 @@ internal data class DigitPart(val digits: String, val box: RectF)
  * words, even separate lines) -> the row that is most likely the meter's number window: the right number of digits
  * and a reading that follows the last one first, then the most digits nearest the guide frame.
  */
-internal fun pickWindow(parts: List<DigitPart>, h: MeterHint): MeterFind? {
+internal fun pickWindow(all: List<DigitPart>, h: MeterHint, guide: RectF = GUIDE): MeterFind? {
+    val parts = all.filter { inGuide(it.box, guide) }      // only what is inside the frame on the screen
     if (parts.isEmpty()) return null
     val rows = mutableListOf<MutableList<DigitPart>>()
     for (p in parts.sortedBy { it.box.left }) {
@@ -447,7 +479,7 @@ internal fun pickWindow(parts: List<DigitPart>, h: MeterHint): MeterFind? {
         val digits = r.joinToString("") { it.digits }
         if (digits.length < 3) continue
         val box = RectF(r.first().box).apply { r.forEach { union(it.box) } }
-        val nearGuide = 1f - minOf(1f, abs(box.centerY() - 0.36f) * 2f)
+        val nearGuide = 1f - minOf(1f, abs(box.centerY() - guide.centerY()) * 2f)
         var score = digits.length + nearGuide * 3f
         if (h.digits > 0) score += if (digits.length == h.digits) 12f else -abs(digits.length - h.digits) * 2f
         if (fitsMeter(digits, h)) score += 10f

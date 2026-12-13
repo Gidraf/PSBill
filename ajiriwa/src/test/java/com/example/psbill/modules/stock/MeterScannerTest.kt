@@ -97,4 +97,20 @@ class MeterScannerTest {
         assertEquals(1f, share, 0.001f)
         assertEquals("002832949", voteReads(listOf("002832949", "002832940", "002832949", "002832940"))!!.first)   // 9 into 0 = 9
     }
+
+    @Test fun only_numbers_inside_the_frame_are_read() {
+        // owner 2026-12-13: the camera read the number on the cover - anything outside the frame is ignored
+        val parts = listOf(
+            DigitPart("12345678", RectF(0.20f, 0.10f, 0.80f, 0.18f)),     // the cover / a label above the window
+            DigitPart("00283", RectF(0.20f, 0.36f, 0.50f, 0.44f)),
+            DigitPart("2941", RectF(0.53f, 0.36f, 0.78f, 0.44f)),
+            DigitPart("002832941", RectF(0.20f, 0.60f, 0.80f, 0.68f)),    // even a number that fits, below the frame
+        )
+        assertEquals("002832941", pickWindow(parts, drum)!!.digits)
+        assertEquals(true, inGuide(RectF(0.20f, 0.36f, 0.50f, 0.44f)))
+        assertEquals(false, inGuide(RectF(0.20f, 0.45f, 0.50f, 0.60f)))      // mostly below the frame
+        assertNull(pickWindow(listOf(parts[0], parts[3]), drum))              // nothing inside: no reading
+        val c = cropTight(RectF(0.20f, 0.36f, 0.78f, 0.44f))
+        assertEquals(true, c.top >= GUIDE.top - 0.021f && c.bottom <= GUIDE.bottom + 0.021f)
+    }
 }
