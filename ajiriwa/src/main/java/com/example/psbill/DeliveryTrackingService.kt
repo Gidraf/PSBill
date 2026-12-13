@@ -143,23 +143,44 @@ class DeliveryTrackingService : Service() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    private fun goForeground(text: String) {
+    /**
+     * Show the notification as Android demands after every startForegroundService (2026-12-13: the app was killed
+     * with 'did not then call startForeground' on the attendant phones). Location first when allowed; Android refuses
+     * it when the service is started from the background, and the old fallback (no type = every type in the
+     * manifest, location again) was refused too - so no notification and the app was killed. Now: location, else
+     * dataSync, else the plain call; if even that fails the service stops at once.
+     */
+    private fun goForeground(text: String): Boolean {
         val n = buildNotification(text)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val type = if (hasLocationPermission()) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                startForeground(NOTIF_ID, n, type)
-            } else {
-                startForeground(NOTIF_ID, n)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val types = buildList {
+                if (hasLocationPermission()) add(ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                add(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             }
-        } catch (e: Exception) {
+            for (t in types) {
+                try { startForeground(NOTIF_ID, n, t); return true } catch (e: Exception) { Log.w(TAG, "startForeground($t): ${e.message}") }
+            }
+        }
+        return try { startForeground(NOTIF_ID, n); true } catch (e: Exception) {
             Log.e(TAG, "startForeground failed: ${e.message}")
-            try { startForeground(NOTIF_ID, n) } catch (_: Exception) {}
+            ActivityLog.error("tracking_service", "Could not show the tracking notification: ${e.message}", context = this)
+            false
         }
     }
 
+    /** Android 15: a dataSync service may run 6 hours a day; when told, stop cleanly instead of being killed. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "foreground time used up (type $fgsType): stopping")
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // every startForegroundService needs startForeground again - also when we stop right away
+        if (!goForeground(statusText())) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!DeviceIdentity.signedIn(this)) {
             stopSelf()
             return START_NOT_STICKY

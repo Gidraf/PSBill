@@ -98,6 +98,7 @@ class SmsDispatcherService : Service() {
     private val heartbeatHandler = Handler(Looper.getMainLooper())
     private val reconnectHandler = Handler(Looper.getMainLooper())
     private var webSocket: WebSocket? = null
+    @Volatile private var wsGen = 0   // which connection is the newest (events of older ones are ignored)
     private var reconnectAttempts = 0
     private var heartbeatTick = 0
     @Volatile private var wsConnected = false
@@ -289,11 +290,12 @@ class SmsDispatcherService : Service() {
             .addHeader("Authorization", "Bearer $authToken")
             .build()
 
-        lateinit var socket: WebSocket
-        socket = client.newWebSocket(request, object : WebSocketListener() {
-            // Events from a socket we already replaced are ignored, so an old
-            // socket closing can never tear down or double the new one.
-            private fun isCurrent() = webSocket === socket
+        // Events from a socket we already replaced are ignored, so an old socket closing can never tear down or double
+        // the new one. A generation number, not the socket itself: a failure can arrive on OkHttp's thread before
+        // newWebSocket() has returned (2026-12-13 crash: 'lateinit property socket has not been initialized').
+        val gen = ++wsGen
+        val socket = client.newWebSocket(request, object : WebSocketListener() {
+            private fun isCurrent() = gen == wsGen
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (!isCurrent()) return

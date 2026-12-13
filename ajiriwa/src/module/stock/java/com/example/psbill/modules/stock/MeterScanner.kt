@@ -241,12 +241,15 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
     var error by remember { mutableStateOf<String?>(null) }
     val camera = remember { mutableStateOf<Camera?>(null) }
     val capture = remember { mutableStateOf<ImageCapture?>(null) }
-    val analysisExec = remember { Executors.newSingleThreadExecutor() }
+    val analysisPool = remember { Executors.newSingleThreadExecutor() }
+    // ML Kit may hand back a result after the camera screen closed: run it only while the pool is open (2026-12-12
+    // crash: RejectedExecutionException from a terminated pool)
+    val analysisExec = remember { java.util.concurrent.Executor { r -> if (!analysisPool.isShutdown) runCatching { analysisPool.execute(r) } } }
     val recognizer = remember { if (!reading) null else runCatching { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }.getOrNull() }
     val taken = remember { AtomicBoolean(false) }
     DisposableEffect(Unit) {
         onDispose {
-            analysisExec.shutdown()
+            analysisPool.shutdown()
             runCatching { recognizer?.close() }
         }
     }
