@@ -275,6 +275,15 @@ private fun TrendsCard(t: JSONObject) {
                     }
                 }
             }
+            t.obj("duplicates")?.takeIf { (it.d("orders") ?: 0.0) > 0 }?.let { dup ->
+                Spacer(Modifier.height(Space.sm))
+                Text("Possible duplicates: ${Fmt.num(dup.d("orders") ?: 0.0)} orders · ${Fmt.kes(dup.d("money"))} (still counted)",
+                    style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.Warning)
+                dup.arr("by").take(4).forEach { b ->
+                    Text("  ${b.s("by")}: ${Fmt.num(b.d("orders") ?: 0.0)} · ${Fmt.kes(b.d("money"))}",
+                        style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                }
+            }
             val tot = t.obj("totals")
             if (tot != null && tot.has("money_mpesa_code")) {
                 Spacer(Modifier.height(Space.xs))
