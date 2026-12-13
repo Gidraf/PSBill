@@ -74,7 +74,7 @@ BUILDER_NAME=$(hostname)
 IMAGE=psbill-android-builder
 VERSION_OFFSET=100
 VERSION_PREFIX=1
-AUTO_APPS=ajiriwa psbill tv
+AUTO_APPS=
 STATE_DIR=$BASE/state
 ENV
 umask 022

@@ -4,8 +4,8 @@ Ajiriwa app builder agent (runs on the CVPAP server as a systemd service).
 
   • every few seconds: tells CVPAP it is online and claims the next build job
     (jobs are created by the super-admin: partner + app + modules);
-  • when main gets new commits: queues the full builds itself (reason AUTO),
-    then the per-business-type presets (at most once per PRESET_EVERY_HOURS);
+  • builds only what the super-admin picks (partner + app). Automatic builds on new commits (AUTO_APPS,
+    presets) are off: CVPAP refuses them unless APP_AUTO_BUILDS=1 there (owner 2026-12-13);
   • a job: fetch code → get the signing key from CVPAP (kept encrypted there,
     written to a private temp dir only for the build) → build in Docker with the
     job's modules → verify the signature → upload the APK → CVPAP marks it DONE
@@ -41,7 +41,7 @@ NAME = os.environ.get("BUILDER_NAME") or os.uname().nodename
 IMAGE = os.environ.get("IMAGE", "psbill-android-builder")
 VERSION_OFFSET = int(os.environ.get("VERSION_OFFSET", "100"))
 VERSION_PREFIX = os.environ.get("VERSION_PREFIX", "1")
-AUTO_APPS = os.environ.get("AUTO_APPS", "ajiriwa psbill tv").split()
+AUTO_APPS = os.environ.get("AUTO_APPS", "").split()   # owner 2026-12-13: no automatic builds by default
 # apps built twice: attendant (business phone, SMS/calls/GPS) and owner (no sensitive permission)
 VARIANT_APPS = {"ajiriwa"}
 # Per-business-type preset builds (list from CVPAP, e.g. Ajiriwa for CV / shop / housing): built after
