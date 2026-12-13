@@ -114,16 +114,27 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
             if (q.length >= 6 && q.none { it.isWhitespace() } && q.any { it.isDigit() } && q.any { it.isLetter() }) append("&order_id=${java.net.URLEncoder.encode(q, "UTF-8")}")
             else if (q.isNotBlank()) append("&name=${java.net.URLEncoder.encode(q, "UTF-8")}")
         }
+        // owner 2026-12-13 (orders slow to load): the last list for this view shows at once, the server answer replaces it
+        val cacheKey = "orders|$partnerId|${com.example.psbill.core.Branches.current}|$url"
+        val appCtx = context.applicationContext
+        if (orders.isEmpty()) com.example.psbill.core.ApiCache.read(appCtx, cacheKey)?.first?.let { root ->
+            val arr = root.optJSONArray("orders") ?: JSONArray()
+            orders = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            total = root.optInt("total", 0)
+        }
         client.newCall(Request.Builder().url(url).headers(headers()).build()).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post { loading = false; error = e.message }
             }
             override fun onResponse(call: Call, response: Response) {
                 val body = response.body?.string() ?: ""
+                val okBody = response.isSuccessful
+                response.close()
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     loading = false
                     runCatching {
                         val root = JSONObject(body)
+                        if (okBody) com.example.psbill.core.ApiCache.write(appCtx, cacheKey, body, root)
                         val arr = root.optJSONArray("orders") ?: JSONArray()
                         total = root.optInt("total", 0)
                         val list = mutableListOf<JSONObject>()
@@ -220,7 +231,12 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     )
 
     LaunchedEffect(page, statusFilter, quickDateRange, startDate, endDate) { load() }
-    LaunchedEffect(search) { kotlinx.coroutines.delay(500); page = 1; load(1) }
+    // typing a search reloads after a pause; not on the first draw (the line above already loads: it loaded twice)
+    var searched by remember { mutableStateOf(search) }
+    LaunchedEffect(search) {
+        if (search == searched) return@LaunchedEffect
+        kotlinx.coroutines.delay(500); searched = search; page = 1; load(1)
+    }
     LaunchedEffect(notificationsOpen) {
         if (notificationsOpen) loadNotificationQueue()
     }
