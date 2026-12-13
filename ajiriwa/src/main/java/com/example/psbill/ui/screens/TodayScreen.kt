@@ -262,6 +262,19 @@ private fun TrendsCard(t: JSONObject) {
             }
         }
         if (metric == "money") {
+            val fams = t.arr("families").filter { (it.d("money") ?: 0.0) > 0 }
+            if (fams.isNotEmpty()) {
+                Spacer(Modifier.height(Space.sm))
+                val total = fams.sumOf { it.d("money") ?: 0.0 }.takeIf { it > 0 } ?: 1.0
+                fams.take(6).forEachIndexed { i, f ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LegendDot(AjiriwaColors.Series[i % AjiriwaColors.Series.size], f.s("name"))
+                        Spacer(Modifier.weight(1f))
+                        Text("${Fmt.kes(f.d("money"))} · ${Math.round(100 * (f.d("money") ?: 0.0) / total)}%",
+                            style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                    }
+                }
+            }
             val tot = t.obj("totals")
             if (tot != null && tot.has("money_mpesa_code")) {
                 Spacer(Modifier.height(Space.xs))
