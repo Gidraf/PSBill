@@ -126,15 +126,13 @@ object AppModules {
      *  (PhoneLock), without the lock controls. The server's staff_fence is the real guard. */
     val attendantKeys = setOf("stock", "orders", "customers", "sms", "printing", "properties", "kiosk", "wifi", "apps", "board", "inbox", "equipment")
 
-    fun partnerVisible(allowed: Set<String>, canSendSms: Boolean): List<NavModule> {
-        return partnerNav.filter { nav ->
+    /** [arcade] = [ArcadeGate.allowed]: without it no arcade screen is listed, whatever [allowed] holds. */
+    fun partnerVisible(allowed: Set<String>, canSendSms: Boolean, arcade: Boolean): List<NavModule> {
+        val navs = partnerNav.filter { nav ->
             nav.modules.isEmpty() || nav.modules.any { m -> allowed.contains(m) }
         }
+        return ArcadeGate.filterNav(navs.filter { arcade || !it.isArcade }, arcade) { it.key }
     }
-
-    /** True when the Gaming Arcade (Playgate) module is compiled in AND enabled for this partner. */
-    fun arcadeEnabled(allowed: Set<String>): Boolean =
-        partnerNav.firstOrNull { it.key == "kiosk" }?.modules?.any { allowed.contains(it) } == true
 
     fun iconForTitle(title: String): ImageVector = when {
         title.contains("Screen", true) || title.contains("Arcade", true) || title.contains("Playgate", true) -> Icons.Filled.Star

@@ -293,7 +293,7 @@ private fun PhoneSetupCard(onChanged: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
                 }
             }
-            Text("Like the TV app: Home always opens Ajiriwa, SMS only go through Ajiriwa, and staff open only the apps you allow.",
+            Text("Home always opens Ajiriwa, SMS only go through Ajiriwa, and staff open only the apps you allow.",
                 color = AjiriwaColors.TextMuted, fontSize = 12.sp)
             SetupRow(home, "Ajiriwa is the home screen", "Set") { open(PhoneLock.askHomeRole(context)) }
             SetupRow(sms, "Ajiriwa is the SMS app", "Set") { open(PhoneLock.askSmsRole(context)) }

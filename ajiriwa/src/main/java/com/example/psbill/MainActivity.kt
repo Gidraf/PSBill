@@ -377,6 +377,14 @@ class MainActivity : ComponentActivity() {
         // water refill shop (GET /water-setup/<pid> is_water): Today + Day board, like the web's water menu; kept for offline starts
         var isWaterShop by remember { mutableStateOf(getSharedPreferences("AttenderPrefs", Context.MODE_PRIVATE).getBoolean("is_water", false)) }
         var arcadeSub by remember { mutableStateOf("screens") }   // sub-nav inside Gaming Arcade
+        // the server's arcade_business (a game lounge); kept for offline starts, unknown = no arcade
+        var arcadeBusiness by remember {
+            val p = getSharedPreferences("AttenderPrefs", Context.MODE_PRIVATE)
+            mutableStateOf<Boolean?>(if (p.contains(com.example.psbill.core.ArcadeGate.PREF)) p.getBoolean(com.example.psbill.core.ArcadeGate.PREF, false) else false)
+        }
+        // THE arcade switch: nav, Scan / Link, kiosk screens, socket and polling all read this (never for shop/gas/water)
+        val arcadeOn = com.example.psbill.core.ArcadeGate.allowed(
+            arcadeBusiness, com.example.psbill.core.Permissions.allowedModules(permissionsJson), isWaterShop)
 
         val devices = remember { mutableStateListOf<JSONObject>() }
         val games = remember { mutableStateListOf<JSONObject>() }
@@ -435,6 +443,7 @@ class MainActivity : ComponentActivity() {
             staffRole = staffRole,
             modules = com.example.psbill.core.Permissions.allowedModules(permissionsJson),
             isWater = isWaterShop,
+            arcade = arcadeOn,
         )
 
         val saveSettings = {
@@ -466,9 +475,14 @@ class MainActivity : ComponentActivity() {
                 override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) {
                     val body = response.body?.string()
+                    if (!response.isSuccessful) return
                     val slugs = com.example.psbill.core.Permissions.parseModulesResponse(body)
                     val json = JSONObject().put("modules", JSONArray(slugs.toList())).toString()
-                    runOnUiThread { permissionsJson = json }
+                    val arcade = com.example.psbill.core.ArcadeGate.parse(body)
+                    getSharedPreferences("AttenderPrefs", Context.MODE_PRIVATE).edit().apply {
+                        if (arcade != null) putBoolean(com.example.psbill.core.ArcadeGate.PREF, arcade) else remove(com.example.psbill.core.ArcadeGate.PREF)
+                    }.apply()
+                    runOnUiThread { permissionsJson = json; arcadeBusiness = arcade }
                 }
             })
         }
@@ -942,8 +956,8 @@ class MainActivity : ComponentActivity() {
             })
         }
 
-        DisposableEffect(authToken, partnerId) {
-            if (authToken.isEmpty() || partnerId.isEmpty() || !com.example.psbill.core.CompiledModules.has("arcade")) {
+        DisposableEffect(authToken, partnerId, arcadeOn) {
+            if (authToken.isEmpty() || partnerId.isEmpty() || !arcadeOn) {
                 return@DisposableEffect onDispose {}
             }
             
@@ -1042,8 +1056,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(selectedTab, authToken) {
-            if (!com.example.psbill.core.CompiledModules.has("arcade") || authToken.isEmpty()) return@LaunchedEffect
+        LaunchedEffect(selectedTab, authToken, arcadeOn) {
+            if (!arcadeOn || authToken.isEmpty()) return@LaunchedEffect
             if (selectedTab == 0) {
                 fetchDevices()
                 fetchGames()
@@ -1053,8 +1067,8 @@ class MainActivity : ComponentActivity() {
         }
 
         // Polling fallback to keep device state synchronized if websocket delivery drops.
-        LaunchedEffect(selectedTab, authToken) {
-            if (selectedTab != 0 || authToken.isEmpty() || !com.example.psbill.core.CompiledModules.has("arcade")) return@LaunchedEffect
+        LaunchedEffect(selectedTab, authToken, arcadeOn) {
+            if (selectedTab != 0 || authToken.isEmpty() || !arcadeOn) return@LaunchedEffect
             while (true) {
                 fetchDevices()
                 kotlinx.coroutines.delay(15000)
@@ -1084,9 +1098,10 @@ class MainActivity : ComponentActivity() {
             val allowedModules = com.example.psbill.core.Permissions.allowedModules(permissionsJson)
             // Arcade agents (and admins) always get the arcade entry; everyone gets
             // SMS (mobile-only core) + the always-visible items, exactly like web.
-            val effectiveAllowed = (if (arcadeAgent || isAdminUser) allowedModules + "kiosk" else allowedModules) +
+            // arcade only through ArcadeGate (a game lounge), never because of a role
+            val effectiveAllowed = (if (arcadeOn) allowedModules + "kiosk" else allowedModules - com.example.psbill.core.ArcadeGate.MODULES) +
                 (if (isWaterShop) com.example.psbill.core.AppModules.waterModules else emptySet())
-            val drawerItems = com.example.psbill.core.AppModules.partnerVisible(effectiveAllowed, canSendSms)
+            val drawerItems = com.example.psbill.core.AppModules.partnerVisible(effectiveAllowed, canSendSms, arcadeOn)
                 .filter { staffRole != "attendant" || it.key in com.example.psbill.core.AppModules.attendantKeys }
                 // web parity: Today + Day board only for water shops (where Today replaces the Dashboard), owner screens only for owners
                 .filter { it.key !in com.example.psbill.core.AppModules.waterOnlyKeys || isWaterShop }
@@ -1102,7 +1117,7 @@ class MainActivity : ComponentActivity() {
             }
             val roleLabel = when {
                 isAdminUser -> "Administrator"
-                com.example.psbill.core.Permissions.isArcadeAgent(userJson) -> "Arcade attendant"
+                arcadeOn && arcadeAgent -> "Arcade attendant"
                 staffRole == "attendant" -> "Attendant"
                 else -> "Business"
             }
@@ -1152,7 +1167,7 @@ class MainActivity : ComponentActivity() {
                     com.example.psbill.core.CompiledModules.features.forEach { feature ->
                         androidx.compose.runtime.key(feature.nav.key) { feature.TopBarAction(moduleCtx) }
                     }
-                    if (com.example.psbill.core.CompiledModules.has("arcade")) Button(
+                    if (arcadeOn) Button(
                         onClick = {
                             if (hasCameraPermission) { isScannerOpen = true }
                             else { requestPermissionLauncher.launch(Manifest.permission.CAMERA) }
@@ -1160,7 +1175,7 @@ class MainActivity : ComponentActivity() {
                         colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Warning),
                         modifier = Modifier.padding(end = 4.dp)
                     ) { Text("Scan", color = AjiriwaColors.OnPrimary, fontSize = 12.sp) }
-                    if (com.example.psbill.core.CompiledModules.has("arcade")) Button(
+                    if (arcadeOn) Button(
                         onClick = { isManualLinkOpen = true },
                         colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)
                     ) { Text("Link", color = AjiriwaColors.OnPrimary, fontSize = 12.sp) }
@@ -1173,7 +1188,7 @@ class MainActivity : ComponentActivity() {
                     })
                     com.example.psbill.ui.UpdateBanner()
                     com.example.psbill.ui.LocationQuestionSheet()
-                    if (selectedKey == "kiosk" && (!wsConnected || disconnectedTvNames.isNotEmpty())) {
+                    if (arcadeOn && selectedKey == "kiosk" && (!wsConnected || disconnectedTvNames.isNotEmpty())) {
                         val hasDisconnectedTvs = disconnectedTvNames.isNotEmpty()
                         val bannerText = when {
                             !wsConnected && hasDisconnectedTvs ->
@@ -1203,7 +1218,7 @@ class MainActivity : ComponentActivity() {
                         // (link screens, start session, queue, loser-pay) + gaming
                         // receipts/vouchers/pricing/reports as sub-tabs. Shown only
                         // when the arcade module is enabled (or for arcade agents).
-                        "kiosk" -> if (com.example.psbill.core.CompiledModules.has("arcade")) {
+                        "kiosk" -> if (arcadeOn) {
                             val subTabs = buildList {
                                 add("screens" to "Screens")
                                 add("orders" to "Gaming Orders")
@@ -1365,7 +1380,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    if (isScannerOpen) {
+                    if (isScannerOpen && arcadeOn) {
                         QRScannerDialog(
                             onDismiss = {
                                 isScannerOpen = false
@@ -1383,7 +1398,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    if (isManualLinkOpen) {
+                    if (isManualLinkOpen && arcadeOn) {
                         ManualLinkDialog(
                             onDismiss = { isManualLinkOpen = false },
                             onConfirm = { fingerprint, name, console ->

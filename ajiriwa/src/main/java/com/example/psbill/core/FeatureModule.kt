@@ -26,6 +26,8 @@ class ModuleContext(
     val modules: Set<String> = emptySet(),
     /** A water refill shop (GET /water-setup/<id> is_water): the web shows its water menu. */
     val isWater: Boolean = false,
+    /** [ArcadeGate.allowed]: a game lounge. Any arcade button or screen in a module must check this. */
+    val arcade: Boolean = false,
 ) {
     val baseUrl: String get() = "https://$server"
     val isAttendant: Boolean get() = staffRole == "attendant"
