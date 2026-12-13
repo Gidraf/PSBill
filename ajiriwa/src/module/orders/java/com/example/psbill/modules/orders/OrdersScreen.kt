@@ -138,6 +138,9 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     var stkPhone by remember { mutableStateOf("") }
     var showCreateOrderScreen by remember { mutableStateOf(false) }
     var manageOrder by remember { mutableStateOf<JSONObject?>(null) }
+    // "Add the products" before Delivered / Paid (server 409 NEEDS_PRODUCTS): order id, the 409 body, the retry
+    var manageTab by remember { mutableIntStateOf(0) }
+    var productsAsk by remember { mutableStateOf<Triple<String, JSONObject?, () -> Unit>?>(null) }
     var showCashSale by remember { mutableStateOf(false) }
     // "On my way": sent times this session (the list reloads after) + the ones being sent
     var omwSent by remember { mutableStateOf(mapOf<String, String>()) }
@@ -290,7 +293,12 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                 val code = response.code
                 response.close()
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (!ok) Toast.makeText(context, orderErrorText(text, code), Toast.LENGTH_LONG).show()
+                    if (!ok && isNeedsProducts(code, text)) {
+                        // no products yet: pick them (predicted basket filled in), then the same status again
+                        productsAsk = Triple(orderId, runCatching { JSONObject(text) }.getOrNull()) {
+                            updateStatus(orderId, status, paymentMethod, mpesaCode, mpesaDetails, link)
+                        }
+                    } else if (!ok) Toast.makeText(context, orderErrorText(text, code), Toast.LENGTH_LONG).show()
                     selectedOrder = null
                     load()
                 }
@@ -300,6 +308,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
 
 
     // Delivered with no real number on the order -> ask to link the customer first (thank-you SMS + points)
+    // no products: the server answers 409 NEEDS_PRODUCTS and updateStatus opens the product picker, then retries
     fun deliver(order: JSONObject, paymentMethod: String, mpesaCode: String, mpesaDetails: String) {
         val phone = order.optString("user_phone").ifBlank { order.optString("phone") }
         if (hasRealCustomer(phone)) updateStatus(order.optString("id"), "DELIVERED", paymentMethod, mpesaCode, mpesaDetails)
@@ -597,6 +606,21 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
 
                     // Order Actions
                     Text("Order Actions", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    // products + paid, like the web order edit (owner 2026-12-13: Fortress Water could not add products)
+                    val noProducts = (order.optJSONArray("item")?.length() ?: 0) == 0
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                if (noProducts) { productsAsk = Triple(orderId, null) { load() }; selectedOrder = null }
+                                else { manageTab = 0; manageOrder = order; selectedOrder = null }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (noProducts) "🧺 Add products" else "🧺 Edit products", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = { selectedOrder = null; manageTab = 1; manageOrder = order },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("💰 Mark as paid", fontSize = 11.sp) }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { deliver(order, paymentMethod, mpesaCode, mpesaDetails) },
@@ -638,7 +662,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { manageOrder = order; selectedOrder = null },
+                            onClick = { manageTab = 0; manageOrder = order; selectedOrder = null },
                             modifier = Modifier.weight(1f)
                         ) { Text("Edit · Pay · Reschedule", fontSize = 11.sp) }
                         OutlinedButton(
@@ -657,8 +681,12 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     }
 
     if (showCashSale) CashSaleDialog(base, headers, onClose = { showCashSale = false }, onDone = { showCashSale = false; load() })
+    productsAsk?.let { (oid, hint, retry) ->
+        OrderProductsDialog(base, headers, oid, "completed", hint = hint, onClose = { productsAsk = null },
+            onSaved = { productsAsk = null; retry() })
+    }
     manageOrder?.let { o ->
-        OrderManageDialog(base, headers, o, onClose = { manageOrder = null }, onChanged = { load() })
+        OrderManageDialog(base, headers, o, onClose = { manageOrder = null }, onChanged = { load() }, startTab = manageTab)
     }
 
     if (showStartDatePicker) {

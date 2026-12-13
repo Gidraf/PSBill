@@ -81,6 +81,9 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
     var busy by remember { mutableStateOf(false) }
     var cancelReason by remember { mutableStateOf("") }
     var cancelNote by remember { mutableStateOf("") }
+    // 409 NEEDS_PRODUCTS (Mark as paid / Paid cash on an order without products): the 409 body + what to run after
+    var productsAsk by remember { mutableStateOf<Pair<JSONObject?, () -> Unit>?>(null) }
+    var pickList by remember { mutableStateOf(false) }   // Items tab: choose from the whole catalogue (+ bundles)
 
     fun reload() = orderCall(base, headers(), "/api/v1/shop/orders/$orderId", "GET", null) { ok, text, code ->
         if (ok) detail = runCatching { JSONObject(text) }.getOrNull()?.let { it.optJSONObject("order") ?: it }
@@ -91,10 +94,23 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
     val status = d.optString("status", "PENDING").uppercase()
     val editable = status == "PENDING" || status == "PROCESSING"
 
-    fun done(ok: Boolean, text: String, code: Int, msg: String) {
+    fun done(ok: Boolean, text: String, code: Int, msg: String, retry: (() -> Unit)? = null) {
         busy = false
         if (ok) { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); reload(); onChanged() }
+        else if (retry != null && isNeedsProducts(code, text)) productsAsk = runCatching { JSONObject(text) }.getOrNull() to retry
         else problem = orderErrorText(text, code)
+    }
+    fun paidCash() {
+        busy = true
+        orderCall(base, headers(), "/api/v1/shop/orders/cash-sale", "POST",
+            JSONObject().put("order_id", orderId)) { ok, t, c -> done(ok, t, c, "Paid cash, delivered", ::paidCash) }
+    }
+    fun markPaid(method: String, amount: Double, codeTxt: String) {
+        busy = true
+        orderCall(base, headers(), "/api/v1/shop/orders/$orderId/payment", "POST", JSONObject().apply {
+            put("method", method); put("amount", amount)
+            if (codeTxt.isNotBlank()) put("transaction_code", codeTxt.trim().uppercase())
+        }) { ok, t, c -> done(ok, t, c, "Marked as paid") { markPaid(method, amount, codeTxt) } }
     }
 
     AlertDialog(
@@ -119,29 +135,28 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
                 com.example.psbill.ui.FeedbackRating(base, headers, d.optString("partner_id"), orderId = orderId)
                 // map of where the water went + the owner's recall for its filter window (water shops; nothing otherwise)
                 com.example.psbill.ui.OrderWhereSection(base, headers, d.optString("partner_id"), orderId)
-                if (editable && (d.optJSONArray("item")?.length() ?: 0) > 0) {
-                    // One tap: the customer paid this order in cash -> paid + delivered (cash_sale with order_id)
+                if (editable) {
+                    // One tap: the customer paid this order in cash -> paid + delivered (cash_sale with order_id);
+                    // without products the picker opens first (409 NEEDS_PRODUCTS), then it runs again
                     Button(enabled = !busy, onClick = {
-                        busy = true
-                        orderCall(base, headers(), "/api/v1/shop/orders/cash-sale", "POST",
-                            JSONObject().put("order_id", orderId)) { ok, t, c -> done(ok, t, c, "Paid cash, delivered") }
+                        if ((d.optJSONArray("item")?.length() ?: 0) == 0) productsAsk = null to ::paidCash else paidCash()
                     }, colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success), modifier = Modifier.fillMaxWidth()) {
                         Text("Paid cash - deliver")
                     }
                 }
                 when (tab) {
-                    0 -> ItemsEditor(base, headers, d, editable, busy) { items, reason ->
-                        busy = true
-                        orderCall(base, headers(), "/api/v1/shop/orders/$orderId/items", "PUT",
-                            JSONObject().put("items", items).put("reason", reason)) { ok, t, c -> done(ok, t, c, "Items updated") }
+                    0 -> {
+                        if (editable) Button(enabled = !busy, onClick = { pickList = true }, modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary)) {
+                            Text(if ((d.optJSONArray("item")?.length() ?: 0) == 0) "Add the products" else "Choose products from the list")
+                        }
+                        ItemsEditor(base, headers, d, editable, busy) { items, reason ->
+                            busy = true
+                            orderCall(base, headers(), "/api/v1/shop/orders/$orderId/items", "PUT",
+                                JSONObject().put("items", items).put("reason", reason)) { ok, t, c -> done(ok, t, c, "Items updated") }
+                        }
                     }
-                    1 -> PaymentForm(d, busy) { method, amount, codeTxt ->
-                        busy = true
-                        orderCall(base, headers(), "/api/v1/shop/orders/$orderId/payment", "POST", JSONObject().apply {
-                            put("method", method); put("amount", amount)
-                            if (codeTxt.isNotBlank()) put("transaction_code", codeTxt.trim().uppercase())
-                        }) { ok, t, c -> done(ok, t, c, "Payment recorded") }
-                    }
+                    1 -> PaymentForm(d, busy) { method, amount, codeTxt -> markPaid(method, amount, codeTxt) }
                     2 -> RescheduleForm(d, busy) { iso ->
                         busy = true
                         orderCall(base, headers(), "/api/v1/shop/orders/$orderId/reschedule", "PATCH",
@@ -184,6 +199,14 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close", color = AjiriwaColors.TextSecondary) } },
     )
+    if (pickList) {
+        OrderProductsDialog(base, headers, orderId, "saved", start = currentQty(d.optJSONArray("item")), onClose = { pickList = false },
+            onSaved = { pickList = false; Toast.makeText(context, "Products saved", Toast.LENGTH_SHORT).show(); reload(); onChanged() })
+    }
+    productsAsk?.let { (hint, then) ->
+        OrderProductsDialog(base, headers, orderId, "marked paid", hint = hint, onClose = { productsAsk = null },
+            onSaved = { productsAsk = null; reload(); onChanged(); then() })
+    }
     problem?.let { msg ->
         AlertDialog(
             onDismissRequest = { problem = null },
@@ -253,22 +276,57 @@ private fun ItemsEditor(base: String, headers: () -> Headers, order: JSONObject,
     }) { Text("Save items") }
 }
 
+/** The order's lines as product (or bundle) id -> quantity; a bundle's parts fold back into the bundle. Pure. */
+internal fun currentQty(items: JSONArray?): Map<String, Int> {
+    if (items == null) return emptyMap()
+    val out = linkedMapOf<String, Int>()
+    val seen = mutableSetOf<String>()
+    for (i in 0 until items.length()) {
+        val it = items.optJSONObject(i) ?: continue
+        val bid = it.optString("bundle_id")
+        if (bid.isNotBlank() && bid != "null") {
+            if (seen.add(bid + "|" + it.optString("bundle_line"))) out[bid] = (out[bid] ?: 0) + it.optInt("bundle_qty", 1)
+        } else it.optString("product_id").takeIf { p -> p.isNotBlank() }?.let { p -> out[p] = (out[p] ?: 0) + it.optInt("quantity", 1) }
+    }
+    return out
+}
+
+/** What is still owed: amount - paid (order_metadata.paid_total / transactionResponse.total_paid). Pure (tested). */
+internal fun orderBalance(order: JSONObject): Double {
+    val amount = order.optString("amount").replace(",", "").toDoubleOrNull() ?: 0.0
+    val meta = order.optJSONObject("order_metadata") ?: order.optJSONObject("metadata")
+    val tr = order.optJSONObject("transactionResponse")
+    val paid = maxOf(meta?.optDouble("paid_total", 0.0)?.takeIf { !it.isNaN() } ?: 0.0,
+        tr?.optDouble("total_paid", 0.0)?.takeIf { !it.isNaN() } ?: 0.0)
+    return maxOf(0.0, Math.round((amount - paid) * 100) / 100.0)
+}
+
+/** Mark as paid: Cash / M-Pesa (code, matched with the SMS) / Other, the amount still owed filled in. */
 @Composable
 private fun PaymentForm(order: JSONObject, busy: Boolean, save: (String, Double, String) -> Unit) {
-    var method by remember { mutableStateOf(order.optString("payment_method").ifBlank { "CASH" }.uppercase()) }
-    var amount by remember { mutableStateOf(order.optString("amount")) }
+    val balance = orderBalance(order)
+    var method by remember { mutableStateOf(order.optString("payment_method").uppercase().takeIf { it in listOf("CASH", "MPESA", "OTHER") } ?: "CASH") }
+    var amount by remember(balance) { mutableStateOf(if (balance > 0) "%.0f".format(balance) else order.optString("amount")) }
     var code by remember { mutableStateOf("") }
-    order.optString("mpesa_receipt").takeIf { it.isNotBlank() && it != "null" }?.let {
-        Text("Already paid: $it", color = AjiriwaColors.Success, fontSize = 13.sp)
-    }
+    val codes = (order.optJSONObject("order_metadata")?.optJSONArray("mpesa_codes"))?.let { a -> (0 until a.length()).map { a.optString(it) } }
+        .orEmpty().filter { it.isNotBlank() && it != "null" && !it.startsWith("CASH-") } +
+        listOfNotNull(order.optString("mpesa_receipt").takeIf { it.isNotBlank() && it != "null" })
+    if (codes.isNotEmpty()) Text("M-Pesa on this order: ${codes.distinct().joinToString(", ")}", color = AjiriwaColors.Success, fontSize = 13.sp)
+    Text(if (balance > 0) "Still to pay: KSh ${"%,.0f".format(balance)}" else "Fully paid",
+        color = if (balance > 0) AjiriwaColors.TextPrimary else AjiriwaColors.Success, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("CASH", "MPESA").forEach { m -> FilterChip(selected = method == m, onClick = { method = m }, label = { Text(if (m == "MPESA") "M-Pesa" else "Cash") }) }
+        listOf("CASH" to "Cash", "MPESA" to "M-Pesa", "OTHER" to "Other").forEach { (m, label) ->
+            FilterChip(selected = method == m, onClick = { method = m }, label = { Text(label) })
+        }
     }
-    OutlinedTextField(value = amount, onValueChange = { amount = it }, singleLine = true, label = { Text("Amount (KSh)") }, modifier = Modifier.fillMaxWidth())
-    if (method == "MPESA") OutlinedTextField(value = code, onValueChange = { code = it }, singleLine = true, label = { Text("M-Pesa code") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = amount, onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } }, singleLine = true,
+        label = { Text("Amount (KSh)") }, modifier = Modifier.fillMaxWidth())
+    if (method != "CASH") OutlinedTextField(value = code, onValueChange = { code = it.uppercase().filter { c -> c.isLetterOrDigit() || c == '-' }.take(20) },
+        singleLine = true, label = { Text(if (method == "MPESA") "M-Pesa code" else "Reference (optional)") }, modifier = Modifier.fillMaxWidth())
     val amt = amount.toDoubleOrNull()
-    Button(enabled = !busy && amt != null && amt > 0 && (method == "CASH" || code.length >= 8), modifier = Modifier.fillMaxWidth(),
-        onClick = { save(method, amt ?: 0.0, code) }) { Text("Record payment") }
+    Button(enabled = !busy && amt != null && amt > 0 && (method != "MPESA" || code.length >= 8), modifier = Modifier.fillMaxWidth(),
+        onClick = { save(method, amt ?: 0.0, code) }) { Text("Mark as paid") }
+    Text("Orders without products ask for the products first, like delivering.", color = AjiriwaColors.TextMuted, fontSize = 11.sp)
 }
 
 @Composable
