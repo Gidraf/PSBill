@@ -61,7 +61,8 @@ import kotlin.math.max
 /** A meter photo from the scanner: the whole picture as taken, a close crop of the number window (when it was
  *  found) and the digits the phone read on it. `sure` = the same digits were seen frame after frame, close enough
  *  and fitting the meter: only then is the phone's read sent to the server (else the server / the AI reads it). */
-internal data class MeterShot(val photo: File, val crop: File?, val read: String?, val sure: Boolean = false)
+/** `manual` = taken in Manual mode (the attendant zoomed and shot it themselves): the AI reads it. */
+internal data class MeterShot(val photo: File, val crop: File?, val read: String?, val sure: Boolean = false, val manual: Boolean = false)
 
 /** One frame's find: the number window as a fraction of the upright frame + its digits. */
 internal data class MeterFind(val box: RectF, val digits: String)
@@ -227,6 +228,13 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
     LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
 
     val reading = hint != null
+    // owner 2026-12-13: the attendant picks AUTO (the phone reads the numbers when it is sure, nothing zooms by itself)
+    // or MANUAL (zoom yourself until the photo is clear, take it, the AI reads it). Remembered on the phone.
+    val prefs = remember { context.getSharedPreferences("meter_scanner", android.content.Context.MODE_PRIVATE) }
+    val canAuto = reading && (hint?.autoRead ?: false)
+    var manual by remember { mutableStateOf(!canAuto || prefs.getString("mode", "auto") == "manual") }
+    val manualNow = remember { AtomicBoolean(manual) }
+    fun pickMode(m: Boolean) { manual = m; manualNow.set(m); prefs.edit().putString("mode", if (m) "manual" else "auto").apply() }
     var find by remember { mutableStateOf<MeterFind?>(null) }
     var steady by remember { mutableIntStateOf(0) }
     val reads = remember { ArrayDeque<String>() }          // the last VOTE_FRAMES frames' digits
@@ -234,7 +242,6 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
     var seen by remember { mutableIntStateOf(0) }           // frames read so far (for "reading 3/6")
     var zoom by remember { mutableFloatStateOf(0f) }        // linear zoom 0..1
     var touchedZoomAt by remember { mutableLongStateOf(0L) }
-    var autoZoomAt by remember { mutableLongStateOf(0L) }
     var frameAspect by remember { mutableFloatStateOf(3f / 4f) }   // upright analysis frame width / height
     var torch by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -269,11 +276,12 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
         ic.takePicture(ImageCapture.OutputFileOptions.Builder(photo).build(), analysisExec,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(out: ImageCapture.OutputFileResults) {
-                    val area = box?.let { if (hint != null && hint.autoRead) cropTight(it) else cropAround(it) }
+                    // Manual: the photo as it is (no crop); Auto: the number window it read, for the server's check
+                    val area = if (manualNow.get()) null else box?.let { if (hint != null && hint.autoRead) cropTight(it) else cropAround(it) }
                         ?: if (hint != null && hint.autoRead) GUIDE else null
                     val crop = area?.let { runCatching { cutCrop(photo, it, File(dir, "meter_${stamp}_crop.jpg")) }
                         .onFailure { e -> Log.w(TAG, "crop: ${e.message}") }.getOrNull() }
-                    ContextCompat.getMainExecutor(context).execute { busy = false; onShot(MeterShot(photo, crop, read, isSure)) }
+                    ContextCompat.getMainExecutor(context).execute { busy = false; onShot(MeterShot(photo, crop, read, isSure, manual = manualNow.get())) }
                 }
 
                 override fun onError(e: ImageCaptureException) {
@@ -310,7 +318,7 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                     if (recognizer != null) analysis.setAnalyzer(analysisExec) { proxy ->
                         val media = mediaOf(proxy)
-                        if (media == null || taken.get()) { proxy.close(); return@setAnalyzer }
+                        if (media == null || taken.get() || manualNow.get()) { proxy.close(); return@setAnalyzer }
                         val rot = proxy.imageInfo.rotationDegrees
                         val uw = (if (rot % 180 == 0) proxy.width else proxy.height).toFloat()
                         val uh = (if (rot % 180 == 0) proxy.height else proxy.width).toFloat()
@@ -331,17 +339,8 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
                                     } else if (reads.isNotEmpty()) reads.removeFirst()   // lost it: old reads fade out
                                     val h = hint ?: MeterHint()
                                     sure = sureRead(reads.toList(), h, zoomAdvice(f?.box) == "ok")
-                                    // zoom in by itself while the numbers are small and in the middle (not while the
-                                    // attendant is zooming by hand)
-                                    val now = System.currentTimeMillis()
-                                    val advice = zoomAdvice(f?.box)
-                                    if (f != null && now - touchedZoomAt > 3000 && now - autoZoomAt > 600) {
-                                        if (advice == "in" && abs(f.box.centerX() - 0.5f) < 0.25f && zoom < 0.85f) {
-                                            autoZoomAt = now; setZoom(zoom + 0.06f, byHand = false)
-                                        } else if (advice == "out" && zoom > 0f) {
-                                            autoZoomAt = now; setZoom(zoom - 0.05f, byHand = false)
-                                        }
-                                    }
+                                    // nothing zooms by itself (owner 2026-12-13: the photo stays as the attendant
+                                    // frames it); the text above says when to zoom in or out
                                 }
                             }
                             .addOnCompleteListener(analysisExec) { proxy.close() }
@@ -364,7 +363,7 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
                 val fw = frameAspect * scale
                 val ox = (size.width - fw) / 2
                 val oy = (size.height - scale) / 2
-                if (reading) {
+                if (reading && !manual) {
                     // everything outside the frame is dimmed: only the numbers inside it are read
                     val gx = ox + GUIDE.left * fw; val gy = oy + GUIDE.top * scale
                     val gw = GUIDE.width() * fw; val gh = GUIDE.height() * scale
@@ -376,7 +375,7 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
                     drawRoundRect(Color.White.copy(alpha = 0.9f), Offset(gx, gy), Size(gw, gh), CornerRadius(18f),
                         style = Stroke(4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(24f, 16f))))
                 }
-                find?.let { f ->
+                if (!manual) find?.let { f ->
                     drawRoundRect(if (sure != null) Color(0xFF22C55E) else Color(0xFFFACC15),
                         Offset(ox + f.box.left * fw, oy + f.box.top * scale),
                         Size(f.box.width() * fw, f.box.height() * scale), CornerRadius(12f), style = Stroke(7f))
@@ -398,10 +397,22 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
                 Text("Photo: $name", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = onClose) { Text("Close", color = Color.White) }
             }
+            if (canAuto) Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to "Auto read", true to "Manual photo").forEach { (m, label) ->
+                    val on = manual == m
+                    OutlinedButton(onClick = { pickMode(m); reads.clear(); sure = null; find = null },
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (on) Color.White else Color.Transparent),
+                        modifier = Modifier.weight(1f)) {
+                        Text(label, color = if (on) Color.Black else Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
             Text(
                 when {
                     busy -> "Saving the photo..."
                     !reading -> "Fit it in the frame and press Take."
+                    manual -> "Zoom in yourself (pinch or the slider) until YOU can clearly see every number" +
+                        (if (h.autoRead) "" else " and the red dials") + ", hold still and take the photo. The AI reads it; you can correct it."
                     !h.autoRead -> "Zoom in until the meter face (numbers and red dials) fills the screen, then press Take. The AI reads this meter."
                     sure != null -> "Check these numbers against the meter. If they match, take the photo."
                     find == null -> "Put ONLY the meter's number window in the frame (not the cover or labels) and zoom in until it fills it."
@@ -410,12 +421,12 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
                     else -> "Hold still... reading (${minOf(reads.size, SURE_FRAMES)}/$SURE_FRAMES)"
                 }, color = if (sure != null) Color(0xFF86EFAC) else Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             )
-            if (reading && h.autoRead) (sure ?: find?.digits)?.let { d ->
+            if (reading && h.autoRead && !manual) (sure ?: find?.digits)?.let { d ->
                 Text((if (sure != null) "Reads: " else "Seeing: ") + showRead(d, h), color = if (sure != null) Color(0xFFBBF7D0) else Color(0xFFFDE68A),
                     fontFamily = FontFamily.Monospace, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(8.dp, 4.dp))
             }
-            if (reading && h.autoRead && sure == null && seen > 0)
+            if (reading && h.autoRead && !manual && sure == null && seen > 0)
                 Text("Not sure yet? You can still press Take: the photo is then read on the server (AI if needed), and you can type the reading.",
                     color = Color(0xFFE5E7EB), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             error?.let { Text(it, color = Color(0xFFFCA5A5), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
@@ -438,15 +449,16 @@ internal fun MeterScanner(name: String, hint: MeterHint? = MeterHint(), onShot: 
                 // the attendant looks at the numbers shown above and the meter, and takes the photo when they agree
                 val shown = sure ?: find?.digits
                 Button(
-                    onClick = { val s = sure; shoot(find?.box, s, s != null) }, enabled = granted && !busy,
+                    onClick = { if (manual) shoot(null, null, false) else { val s = sure; shoot(find?.box, s, s != null) } },
+                    enabled = granted && !busy,
                     shape = RoundedCornerShape(28.dp), modifier = Modifier.weight(1f).height(60.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = if (sure != null) Color(0xFF22C55E) else Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (sure != null && !manual) Color(0xFF22C55E) else Color.White),
                 ) {
                     Text(when {
-                        !reading || !h.autoRead -> "Take photo"
+                        !reading || !h.autoRead || manual -> "Take photo"
                         shown != null -> "Numbers match the meter - take photo"
                         else -> "Take photo anyway"
-                    }, color = if (sure != null) Color.White else Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }, color = if (sure != null && !manual) Color.White else Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
             }
         }

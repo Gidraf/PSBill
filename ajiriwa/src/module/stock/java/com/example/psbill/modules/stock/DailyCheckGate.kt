@@ -106,7 +106,7 @@ internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: Meter
         // the phone's own read (ML Kit) is tried first by the server, only when the scanner was SURE of it (owner
         // 2026-12-13: a wrong camera read was taken); else the server's own reader and then the AI read the photo
         if (shot.sure) shot.read?.takeIf { it.isNotBlank() }?.let { addFormDataPart("app_read", it) }
-        if (useAi) addFormDataPart("use_ai", "1")
+        if (useAi || shot.manual) addFormDataPart("use_ai", "1")   // Manual photo: the AI reads it
         if (fresh) addFormDataPart("fresh", "1")   // Start fresh: a first reading, never kept above the old one
         addFormDataPart("photo", shot.photo.name, shot.photo.asRequestBody(jpeg))
         shot.crop?.takeIf { it.exists() }?.let { addFormDataPart("crop", it.name, it.asRequestBody(jpeg)) }
@@ -116,6 +116,56 @@ internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: Meter
         val o = runCatching { JSONObject(r.body?.string().orEmpty().ifBlank { "{}" }) }.getOrElse { JSONObject() }
         if (!r.isSuccessful && !o.has("error")) o.put("error", "Request failed (${r.code})")
         o
+    }
+}
+
+/** Buy AI meter checks (owner 2026-12-13: KES 30 each once the free ones are used up) -> the payment page link. */
+internal suspend fun buyAiChecks(ctx: ModuleContext, checks: Int): JSONObject = withContext(Dispatchers.IO) {
+    val body = JSONObject().put("checks", checks).toString().toRequestBody("application/json".toMediaType())
+    val req = Request.Builder().url("${ctx.baseUrl}/api/v1/stock/${ctx.partnerId}/ai-checks/buy").post(body).headers(ctx.headers()).build()
+    ActivityLog.client.newCall(req).execute().use { r ->
+        val o = runCatching { JSONObject(r.body?.string().orEmpty().ifBlank { "{}" }) }.getOrElse { JSONObject() }
+        if (!r.isSuccessful && !o.has("error")) o.put("error", "Request failed (${r.code})")
+        o
+    }
+}
+
+/** When the free AI checks are used up (NO_TOKENS + `buy`): buy some on the payment page, or see the plan. Typing the
+ *  reading stays free. */
+@Composable
+internal fun BuyAiChecks(ctx: ModuleContext, err: JSONObject) {
+    val buy = err.optJSONObject("buy") ?: err.optJSONObject("billing")?.optJSONObject("buy") ?: return
+    if (err.optString("code") != "NO_TOKENS") return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Buy AI checks (KES ${buy.optInt("kes_per_check", 30)} each) - the AI reads the photo and checks it:",
+            color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val packs = buy.optJSONArray("packs") ?: JSONArray()
+            for (i in 0 until packs.length()) {
+                val p = packs.getJSONObject(i)
+                OutlinedButton(enabled = !busy, onClick = {
+                    busy = true; msg = null
+                    scope.launch {
+                        val r = runCatching { buyAiChecks(ctx, p.optInt("checks")) }
+                            .getOrElse { JSONObject().put("error", it.message ?: "No internet") }
+                        busy = false
+                        val url = r.optString("url")
+                        if (url.startsWith("http")) {
+                            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                            msg = "Pay on the page that opened, then come back and take the photo again."
+                        } else msg = r.optString("error").ifBlank { "Could not open the payment page" }
+                    }
+                }) { Text("${p.optString("label")}: KES ${p.optInt("kes")}", fontSize = 13.sp) }
+            }
+        }
+        buy.optJSONObject("plan")?.optString("text")?.takeIf { it.isNotBlank() }?.let {
+            Text("Or the plan: $it (ask the owner).", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+        }
+        msg?.let { Text(it, color = AjiriwaColors.Primary, fontSize = 12.sp) }
     }
 }
 
@@ -385,7 +435,7 @@ private fun DailyCheckScreen(
             meters.forEach { m ->
                 val id = m.getString("item_id")
                 if (aiOn) {
-                    AiReadCard(m, shots[id], aiReads[id], aiBusy == id, readings[id], onTake = { scanning = m },
+                    AiReadCard(m, shots[id], aiReads[id], aiBusy == id, readings[id], onTake = { scanning = m }, ctx = ctx,
                         onUseAi = shots[id]?.let { shot -> {
                             aiBusy = id
                             scope.launch {
@@ -393,7 +443,8 @@ private fun DailyCheckScreen(
                                     .getOrElse { JSONObject().put("error", it.message ?: "No internet").put("code", "NETWORK") }
                                 // a refused AI read keeps the free one (with its guide) and shows why
                                 aiReads[id] = if (r.has("error") && aiReads[id]?.has("error") == false)
-                                    JSONObject(aiReads[id].toString()).put("ai_error", r.optString("error")) else r
+                                    JSONObject(aiReads[id].toString()).put("ai_error", r.optString("error"))
+                                        .put("ai_refusal", r) else r
                                 aiBusy = null
                             }
                         } })
@@ -631,7 +682,7 @@ private fun num(d: Double): String = if (d.isNaN()) "" else if (d % 1.0 == 0.0) 
 /** Photo first: take the photo, then what the AI read, the photo, and the range the reading may be corrected in. */
 @Composable
 private fun AiReadCard(m: JSONObject, shot: MeterShot?, ai: JSONObject?, busy: Boolean, reading: String?, onTake: () -> Unit,
-                       onUseAi: (() -> Unit)? = null) {
+                       onUseAi: (() -> Unit)? = null, ctx: ModuleContext? = null) {
     val readBy = ai?.optString("read_by").orEmpty()
     val unit = m.optString("meter_unit").takeIf { it.isNotBlank() && it != "null" } ?: "m3"
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AjiriwaColors.Surface).padding(14.dp),
@@ -649,7 +700,10 @@ private fun AiReadCard(m: JSONObject, shot: MeterShot?, ai: JSONObject?, busy: B
                     }
                     shot == null -> Text("Take the photo first: the app reads the meter from it.", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
                     ai == null -> Text("Photo taken", color = AjiriwaColors.TextSecondary, fontSize = 13.sp)
-                    ai.has("error") -> Text(ai.optString("error") + " Set the dials below by hand.", color = Color(0xFFB45309), fontSize = 13.sp)
+                    ai.has("error") -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(ai.optString("error") + " Type the reading below.", color = Color(0xFFB45309), fontSize = 13.sp)
+                        if (ctx != null) BuyAiChecks(ctx, ai)
+                    }
                     ai.isNull("reading") -> Text("The photo could not be read. Retake it closer, or set the dials by hand.", color = Color(0xFFB45309), fontSize = 13.sp)
                     else -> {
                         Text((if (readBy == "phone" || readBy == "ocr") "Read for free: " else "Read by the AI: ") +
@@ -674,6 +728,7 @@ private fun AiReadCard(m: JSONObject, shot: MeterShot?, ai: JSONObject?, busy: B
             Text("2. Check the dials below match the photo, correct the last digits if needed, then save.",
                 color = AjiriwaColors.TextMuted, fontSize = 12.sp)
         ai?.optString("ai_error")?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFB45309), fontSize = 12.sp) }
+        ai?.optJSONObject("ai_refusal")?.let { if (ctx != null) BuyAiChecks(ctx, it) }
         // read for free (phone / our server): "Use AI" when the free read is wrong (costs check tokens)
         if (ai != null && onUseAi != null && !busy && (readBy == "phone" || readBy == "ocr" || ai.isNull("reading")) && !ai.has("ai_error"))
             TextButton(onClick = onUseAi) { Text("Wrong? Use AI (costs check tokens)") }

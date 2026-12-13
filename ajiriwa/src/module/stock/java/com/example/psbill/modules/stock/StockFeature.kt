@@ -934,12 +934,14 @@ object StockFeature : FeatureModule() {
      */
     @Composable
     private fun PhotoReading(item: JSONObject, value: String, onValue: (String) -> Unit, photoRead: JSONObject?, photoBusy: Boolean,
-                             photoNote: String?, faceDecimals: Int?, mu: String, allowSame: Boolean = false, onTake: () -> Unit) {
+                             photoNote: String?, faceDecimals: Int?, mu: String, allowSame: Boolean = false,
+                             refusal: JSONObject? = null, ctx: com.example.psbill.core.ModuleContext? = null, onTake: () -> Unit) {
         var wheels by remember(item.optString("id")) { mutableStateOf(false) }
         OutlinedButton(onClick = onTake, enabled = !photoBusy, modifier = Modifier.fillMaxWidth()) {
             Text(if (photoBusy) "Reading the photo..." else if (photoRead != null) "Take the photo again" else "Take a photo of the meter")
         }
         photoNote?.let { Text(it, fontSize = 12.sp, color = if (photoRead != null) AjiriwaColors.TextSecondary else AjiriwaColors.Danger) }
+        if (refusal != null && ctx != null) BuyAiChecks(ctx, refusal)
         photoRead?.optDouble("reading")?.takeIf { !it.isNaN() }?.let {
             Text("The photo shows ${fmt(it)}. Check every number against the meter and correct it below.", fontSize = 12.sp, color = AjiriwaColors.TextSecondary)
         }
@@ -987,6 +989,7 @@ object StockFeature : FeatureModule() {
         var photoRead by remember { mutableStateOf<JSONObject?>(null) }    // meter-read answer {read_id, reading, ...}
         var photoBusy by remember { mutableStateOf(false) }
         var photoNote by remember { mutableStateOf<String?>(null) }
+        var photoErr by remember { mutableStateOf<JSONObject?>(null) }
         var reason by remember { mutableStateOf(if (item.optString("kind") == "BULK") "LEAK" else "SPOILED") }
         var bucket by remember { mutableStateOf(if (action in listOf("RESTOCK", "BACKWASH")) "storage" else "ready") }
         var saving by remember { mutableStateOf(false) }
@@ -998,6 +1001,7 @@ object StockFeature : FeatureModule() {
                         .getOrElse { JSONObject().put("error", it.message ?: "No connection") }
                     photoBusy = false
                     photoNote = freshPhotoNote(r)
+                    photoErr = r.takeIf { it.has("error") }
                     if (!r.has("error") && r.optString("read_id").isNotBlank()) {
                         photoRead = r
                         r.optDouble("reading").takeIf { !it.isNaN() }?.let { v ->
@@ -1027,7 +1031,7 @@ object StockFeature : FeatureModule() {
                             val mu = item.optString("meter_unit").takeIf { it != "null" } ?: ""
                             val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
                             val faceDecimals = decimals ?: if (mu == "m3") 1 else null
-                            PhotoReading(item, amount, { amount = it }, photoRead, photoBusy, photoNote, faceDecimals, mu) { camera = true }
+                            PhotoReading(item, amount, { amount = it }, photoRead, photoBusy, photoNote, faceDecimals, mu, refusal = photoErr, ctx = api.ctx) { camera = true }
                             if (faceDecimals != null) {
                                 val step = item.optDouble("meter_step")
                                 if (!step.isNaN()) Text("Each red step = ${fmt(step)} $unit", fontSize = 11.sp, color = AjiriwaColors.TextMuted)
@@ -1061,7 +1065,7 @@ object StockFeature : FeatureModule() {
                             val mu = item.optString("meter_unit").takeIf { it != "null" } ?: ""
                             val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
                             val faceDecimals = decimals ?: if (mu == "m3") 1 else null
-                            PhotoReading(item, amount, { amount = it }, photoRead, photoBusy, photoNote, faceDecimals, mu) { camera = true }
+                            PhotoReading(item, amount, { amount = it }, photoRead, photoBusy, photoNote, faceDecimals, mu, refusal = photoErr, ctx = api.ctx) { camera = true }
                             val last = item.optDouble("last_meter_reading")
                             amount.toDoubleOrNull()?.let { r ->
                                 if (!last.isNaN()) {
@@ -1101,7 +1105,7 @@ object StockFeature : FeatureModule() {
                                 val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
                                 val faceDecimals = decimals ?: if (mu == "m3") 1 else null
                                 Text("Meter reading now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                PhotoReading(item, reading, { reading = it }, photoRead, photoBusy, photoNote, faceDecimals, mu, allowSame = true) { camera = true }
+                                PhotoReading(item, reading, { reading = it }, photoRead, photoBusy, photoNote, faceDecimals, mu, allowSame = true, refusal = photoErr, ctx = api.ctx) { camera = true }
                             }
                         }
                         "STOCK_TAKE" -> {
@@ -1426,7 +1430,7 @@ internal fun isWaterTank(item: JSONObject): Boolean =
 /** What the Start fresh photo gave, in plain words (meter-read answer). Pure (tested). */
 internal fun freshPhotoNote(r: JSONObject): String {
     if (r.has("error")) return when (r.optString("code")) {
-        "NO_TOKENS", "PLAN_NEEDED" -> "The photo could not be read for free and there are no check tokens. Set the reading by hand."
+        "NO_TOKENS", "PLAN_NEEDED" -> "The free AI checks are used up. Type the reading by hand, or buy AI checks below."
         "AI_UNAVAILABLE" -> "The photo could not be read now. Set the reading by hand."
         else -> r.optString("error").ifBlank { "The photo could not be read. Set the reading by hand." }
     }
