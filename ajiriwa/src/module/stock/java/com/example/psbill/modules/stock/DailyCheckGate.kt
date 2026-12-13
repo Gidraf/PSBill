@@ -660,6 +660,8 @@ private fun ReadingEntry(m: JSONObject, value: String?, suggested: Double?, notM
             label = { Text("Meter reading ($unit)") }, singleLine = true,
             textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 22.sp, fontWeight = FontWeight.Bold),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+        // the number drawn like the meter: a decimal point in the wrong place shows at once (owner 2026-12-13)
+        MeterLayoutRead(value?.toDoubleOrNull(), MeterHint.of(m), "Check against the meter:")
         if (last != null) {
             Text("Last reading ${num(last)} $unit" + (value?.toDoubleOrNull()?.let { v ->
                 val f = m.optDouble("factor").takeIf { !it.isNaN() && it > 0 } ?: if (unit.lowercase() in listOf("m3", "m³")) 1000.0 else 1.0
@@ -709,6 +711,7 @@ private fun AiReadCard(m: JSONObject, shot: MeterShot?, ai: JSONObject?, busy: B
                         Text((if (readBy == "phone" || readBy == "ocr") "Read for free: " else "Read by the AI: ") +
                             "${num(ai.optDouble("reading"))} $unit", color = AjiriwaColors.Primary,
                             fontWeight = FontWeight.Bold, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
+                        MeterLayoutRead(ai.optDouble("reading"), MeterHint.of(m))
                         ai.optJSONObject("range")?.let { rg ->
                             Text("You can correct it between ${num(rg.optDouble("min"))} and ${num(rg.optDouble("max"))}",
                                 color = AjiriwaColors.TextSecondary, fontSize = 12.sp)

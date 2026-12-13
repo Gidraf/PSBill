@@ -944,6 +944,7 @@ object StockFeature : FeatureModule() {
         if (refusal != null && ctx != null) BuyAiChecks(ctx, refusal)
         photoRead?.optDouble("reading")?.takeIf { !it.isNaN() }?.let {
             Text("The photo shows ${fmt(it)}. Check every number against the meter and correct it below.", fontSize = 12.sp, color = AjiriwaColors.TextSecondary)
+            MeterLayoutRead(it, MeterHint.of(item))
         }
         OutlinedTextField(value, { v -> onValue(v.replace(',', '.').filter { it.isDigit() || it == '.' }) },
             label = { Text("Meter now shows ($mu)") }, singleLine = true,

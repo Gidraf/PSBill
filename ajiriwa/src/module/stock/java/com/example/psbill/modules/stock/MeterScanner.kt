@@ -149,6 +149,31 @@ internal fun zoomAdvice(box: RectF?): String = when {
 internal fun showRead(d: String, h: MeterHint): String =
     if (h.whole > 0 && h.frac > 0 && d.length == h.digits) d.take(h.whole) + "." + d.drop(h.whole) else d
 
+/** Pure: a reading as the meter shows it - the black (whole) digits padded to the meter's drums, then the red
+ *  (decimal) digits: 174.4392 on 5 + 4 -> ("00174", "4392"). Null when the layout is not known. owner 2026-12-13:
+ *  "0.0174" next to a meter showing 00174 now looks plainly wrong ("00000" / "0174"). */
+internal fun meterLayout(value: Double?, whole: Int, frac: Int): Pair<String, String>? {
+    if (value == null || value.isNaN() || value < 0 || whole <= 0) return null
+    val v = java.math.BigDecimal(value.toString()).setScale(frac.coerceAtLeast(0), java.math.RoundingMode.DOWN)
+    val w = v.toBigInteger().toString().padStart(whole, '0')
+    val f = if (frac > 0) v.remainder(java.math.BigDecimal.ONE).movePointRight(frac).toBigInteger().toString().padStart(frac, '0') else ""
+    return w to f
+}
+
+/** The reading drawn like the meter: black boxes for the whole numbers, red for the decimals. */
+@Composable
+internal fun MeterLayoutRead(value: Double?, hint: MeterHint, label: String = "As on the meter:") {
+    val (w, f) = meterLayout(value, hint.whole, hint.frac) ?: return
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, fontSize = 12.sp, color = Color(0xFF6B7280), modifier = Modifier.padding(end = 6.dp))
+        w.forEach { c -> Text(c.toString(), color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+            fontSize = 17.sp, modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(Color(0xFF111827)).padding(horizontal = 5.dp, vertical = 1.dp)) }
+        if (f.isNotEmpty()) Spacer(Modifier.width(6.dp))
+        f.forEach { c -> Text(c.toString(), color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+            fontSize = 17.sp, modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(Color(0xFFDC2626)).padding(horizontal = 5.dp, vertical = 1.dp)) }
+    }
+}
+
 /** Pure: letters OCR confuses with digits on meter drums -> digits; null when it is not mostly digits. */
 internal fun meterDigits(text: String): String? {
     val mapped = text.map {

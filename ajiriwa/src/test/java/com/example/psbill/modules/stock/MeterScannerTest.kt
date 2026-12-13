@@ -113,4 +113,13 @@ class MeterScannerTest {
         val c = cropTight(RectF(0.20f, 0.36f, 0.78f, 0.44f))
         assertEquals(true, c.top >= GUIDE.top - 0.021f && c.bottom <= GUIDE.bottom + 0.021f)
     }
+
+    @Test fun a_reading_is_drawn_like_the_meter() {
+        // owner 2026-12-13, Aurora: 0.0174 next to a meter showing 00174 must look plainly wrong
+        assertEquals("00174" to "4392", meterLayout(174.4392, 5, 4))
+        assertEquals("00000" to "0174", meterLayout(0.0174, 5, 4))
+        assertEquals("000274" to "35", meterLayout(274.359, 6, 2))
+        assertNull(meterLayout(12.5, 0, 0))
+        assertNull(meterLayout(null, 5, 4))
+    }
 }
