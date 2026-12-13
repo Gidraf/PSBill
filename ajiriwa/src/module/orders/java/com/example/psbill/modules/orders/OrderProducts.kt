@@ -79,7 +79,7 @@ internal fun paidLine(total: Double, paid: Double, picked: Boolean): String {
 @Composable
 fun OrderProductsDialog(base: String, headers: () -> Headers, orderId: String, action: String,
                         hint: JSONObject? = null, start: Map<String, Int> = emptyMap(),
-                        onClose: () -> Unit, onSaved: () -> Unit) {
+                        onClose: () -> Unit, onSaved: (next: String) -> Unit) {
     val context = LocalContext.current
     var products by remember(orderId) { mutableStateOf<List<PickProduct>?>(null) }
     var predicted by remember(orderId) { mutableStateOf(hint) }
@@ -138,7 +138,7 @@ fun OrderProductsDialog(base: String, headers: () -> Headers, orderId: String, a
                                     Toast.makeText(context, runCatching { JSONObject(text).optString("message") }.getOrNull()
                                         ?.ifBlank { null } ?: "Orders merged", Toast.LENGTH_LONG).show()
                                     onClose()   // the merged order is a new row: the list reloads and the attendant opens it
-                                    onSaved()
+                                    onSaved("merged")
                                 }
                             }) { Text("Merge ${ids.size} orders") }
                         }
@@ -192,19 +192,28 @@ fun OrderProductsDialog(base: String, headers: () -> Headers, orderId: String, a
                 problem?.let { Text(it, color = AjiriwaColors.Danger, fontSize = 12.sp) }
             }
         },
+        // owner 2026-12-13: save only, save + mark paid, save + mark delivered; the caller opens the order again after
         confirmButton = {
-            Button(enabled = !busy && picked.isNotEmpty(), onClick = {
-                busy = true; problem = null
-                val items = JSONArray().apply { picked.forEach { put(JSONObject().put("product_id", it.id).put("quantity", qty[it.id])) } }
-                orderCall(base, headers(), "/api/v1/shop/orders/$orderId/items", "PUT",
-                    JSONObject().put("items", items).put("reason", "Products added before $action")) { ok, text, code ->
-                    busy = false
-                    if (!ok) { problem = orderErrorText(text, code); return@orderCall }
-                    onSaved()
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SAVE_CHOICES.forEach { (next, label) ->
+                    val main = next == "save"
+                    val go = {
+                        busy = true; problem = null
+                        val items = JSONArray().apply { picked.forEach { put(JSONObject().put("product_id", it.id).put("quantity", qty[it.id])) } }
+                        orderCall(base, headers(), "/api/v1/shop/orders/$orderId/items", "PUT",
+                            JSONObject().put("items", items).put("reason", "Products added before $action")) { ok, text, code ->
+                            busy = false
+                            if (!ok) { problem = orderErrorText(text, code); return@orderCall }
+                            onSaved(next)
+                        }
+                    }
+                    if (main) Button(enabled = !busy && picked.isNotEmpty(), onClick = go, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (busy) "Saving..." else label)
+                    } else OutlinedButton(enabled = !busy && picked.isNotEmpty(), onClick = go, modifier = Modifier.fillMaxWidth()) { Text(label) }
                 }
-            }) { Text(if (busy) "Saving..." else saveLabel(action)) }
+                TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") }
+            }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") } },
     )
     creating?.let { kind ->
         if (kind == "bundle") NewBundleDialog(base, headers, list, onClose = { creating = null }) { id -> creating = null; loadProducts(add = id) }
@@ -214,12 +223,8 @@ fun OrderProductsDialog(base: String, headers: () -> Headers, orderId: String, a
     }
 }
 
-/** The save button says what happens next: "Save and complete" / "Save and mark paid" / "Save products". Pure. */
-internal fun saveLabel(action: String): String = when (action) {
-    "completed" -> "Save and complete"
-    "marked paid" -> "Save and mark paid"
-    else -> "Save products"
-}
+/** The picker's save buttons (owner 2026-12-13): what happens after the products are saved -> its label. */
+internal val SAVE_CHOICES = listOf("save" to "Save", "paid" to "Save and mark paid", "delivered" to "Save and mark delivered")
 
 /** /products/parent-products -> families (id, name), bundles left out (they are in the product list). Pure (tested). */
 internal fun familiesOf(body: String?): List<Pair<String, String>> = runCatching {

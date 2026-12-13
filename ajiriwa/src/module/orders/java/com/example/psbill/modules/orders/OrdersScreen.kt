@@ -98,7 +98,11 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     }
 
     // ── Load Orders ───────────────────────────────────────────────────────────
-    fun load(pg: Int = page, status: String = statusFilter) {
+    var selectedOrder by remember { mutableStateOf<JSONObject?>(null) }    // detail sheet
+    var manageOrder by remember { mutableStateOf<JSONObject?>(null) }
+    var manageTab by remember { mutableIntStateOf(0) }
+    // reopen = an order id: once the list is back, its actions sheet opens again with the fresh order (owner 2026-12-13)
+    fun load(pg: Int = page, status: String = statusFilter, reopen: String? = null) {
         loading = true; error = null
         val url = buildString {
             append("$base/api/v1/shop/orders?page=$pg&per_page=$perPage&tz=Africa/Nairobi")
@@ -125,21 +129,20 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         val list = mutableListOf<JSONObject>()
                         for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(it) }
                         orders = list
+                        if (reopen != null) list.firstOrNull { it.optString("id") == reopen }
+                            ?.let { selectedOrder = it } ?: run { manageTab = 0; manageOrder = JSONObject().put("id", reopen) }
                     }.onFailure { error = "Parse error: ${it.message}" }
                 }
             }
         })
     }
 
-    var selectedOrder by remember { mutableStateOf<JSONObject?>(null) }    // detail sheet
     var stkOrder by remember { mutableStateOf<JSONObject?>(null) }
     var linkOnly by remember { mutableStateOf<JSONObject?>(null) }      // "Link to a saved contact" (no status change)
     var linkAsk by remember { mutableStateOf<List<String>?>(null) }      // [orderId, method, code, details] awaiting a customer link         // STK push modal
     var stkPhone by remember { mutableStateOf("") }
     var showCreateOrderScreen by remember { mutableStateOf(false) }
-    var manageOrder by remember { mutableStateOf<JSONObject?>(null) }
     // "Add the products" before Delivered / Paid (server 409 NEEDS_PRODUCTS): order id, the 409 body, the retry
-    var manageTab by remember { mutableIntStateOf(0) }
     var productsAsk by remember { mutableStateOf<Triple<String, JSONObject?, () -> Unit>?>(null) }
     var showCashSale by remember { mutableStateOf(false) }
     // "On my way": sent times this session (the list reloads after) + the ones being sent
@@ -267,7 +270,8 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         paymentMethod: String = "CASH",
         mpesaCode: String = "",
         mpesaDetails: String = "",
-        link: JSONObject? = null
+        link: JSONObject? = null,
+        after: (() -> Unit)? = null
     ) {
         val payload = JSONObject().apply {
             put("status", status)
@@ -301,6 +305,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     } else if (!ok) Toast.makeText(context, orderErrorText(text, code), Toast.LENGTH_LONG).show()
                     selectedOrder = null
                     load()
+                    after?.invoke()
                 }
             }
         })
@@ -683,7 +688,18 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     if (showCashSale) CashSaleDialog(base, headers, onClose = { showCashSale = false }, onDone = { showCashSale = false; load() })
     productsAsk?.let { (oid, hint, retry) ->
         OrderProductsDialog(base, headers, oid, "completed", hint = hint, onClose = { productsAsk = null },
-            onSaved = { productsAsk = null; retry() })
+            onSaved = { next ->
+                productsAsk = null
+                // owner 2026-12-13: then the order opens again so the saved products (and status) show
+                val open = { tab: Int -> manageTab = tab; manageOrder = orders.firstOrNull { it.optString("id") == oid } ?: JSONObject().put("id", oid) }
+                when (next) {
+                    // back to the order's actions (On my way, Mark delivered ...) with the saved products
+                    "delivered" -> updateStatus(oid, "DELIVERED", after = { load(reopen = oid) })
+                    "paid" -> { load(); open(1) }         // the payment form: cash / M-Pesa / other, balance filled in
+                    "merged" -> load()                    // the kept order may be another row: the list shows it
+                    else -> load(reopen = oid)
+                }
+            })
     }
     manageOrder?.let { o ->
         OrderManageDialog(base, headers, o, onClose = { manageOrder = null }, onChanged = { load() }, startTab = manageTab)

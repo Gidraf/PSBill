@@ -105,6 +105,21 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
         orderCall(base, headers(), "/api/v1/shop/orders/cash-sale", "POST",
             JSONObject().put("order_id", orderId)) { ok, t, c -> done(ok, t, c, "Paid cash, delivered", ::paidCash) }
     }
+    fun markDelivered() {
+        busy = true
+        orderCall(base, headers(), "/api/v1/shop/orders/$orderId/status", "POST", JSONObject().put("status", "DELIVERED")) { ok, t, c ->
+            done(ok, t, c, "Marked delivered", ::markDelivered)
+        }
+    }
+    // after the product picker (owner 2026-12-13): the order is read again so the products show, then what was picked
+    fun afterProducts(next: String, then: (() -> Unit)? = null) {
+        Toast.makeText(context, "Products saved", Toast.LENGTH_SHORT).show()
+        tab = 0; reload(); onChanged()
+        when (next) {
+            "paid" -> if (then != null) then() else tab = 1      // the payment form, balance filled in
+            "delivered" -> markDelivered()
+        }
+    }
     fun markPaid(method: String, amount: Double, codeTxt: String) {
         busy = true
         orderCall(base, headers(), "/api/v1/shop/orders/$orderId/payment", "POST", JSONObject().apply {
@@ -201,11 +216,11 @@ fun OrderManageDialog(base: String, headers: () -> Headers, order: JSONObject, o
     )
     if (pickList) {
         OrderProductsDialog(base, headers, orderId, "saved", start = currentQty(d.optJSONArray("item")), onClose = { pickList = false },
-            onSaved = { pickList = false; Toast.makeText(context, "Products saved", Toast.LENGTH_SHORT).show(); reload(); onChanged() })
+            onSaved = { next -> pickList = false; afterProducts(next) })
     }
     productsAsk?.let { (hint, then) ->
         OrderProductsDialog(base, headers, orderId, "marked paid", hint = hint, onClose = { productsAsk = null },
-            onSaved = { productsAsk = null; reload(); onChanged(); then() })
+            onSaved = { next -> productsAsk = null; afterProducts(next, then) })
     }
     problem?.let { msg ->
         AlertDialog(

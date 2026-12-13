@@ -954,9 +954,30 @@ object StockFeature : FeatureModule() {
         // owner 2026-12-12: every fresh start has a reason (server stock_ledger.FRESH_REASONS), shown on its reading
         var freshReason by remember { mutableStateOf("") }
         var reading by remember { mutableStateOf("") }
+        // Start fresh photo (owner 2026-12-13): the meter scanner reads it, the reading fills in, the photo is kept
+        var camera by remember { mutableStateOf(false) }
+        var photoRead by remember { mutableStateOf<JSONObject?>(null) }    // meter-read answer {read_id, reading, ...}
+        var photoBusy by remember { mutableStateOf(false) }
+        var photoNote by remember { mutableStateOf<String?>(null) }
         var reason by remember { mutableStateOf(if (item.optString("kind") == "BULK") "LEAK" else "SPOILED") }
         var bucket by remember { mutableStateOf(if (action in listOf("RESTOCK", "BACKWASH")) "storage" else "ready") }
         var saving by remember { mutableStateOf(false) }
+        if (camera) {
+            MeterScanner(item.optString("name"), onShot = { shot ->
+                camera = false; photoBusy = true; photoNote = null
+                scope.launch {
+                    val r = runCatching { aiMeterRead(api.ctx, item.getString("id"), shot, fresh = true) }
+                        .getOrElse { JSONObject().put("error", it.message ?: "No connection") }
+                    photoBusy = false
+                    photoNote = freshPhotoNote(r)
+                    if (!r.has("error") && r.optString("read_id").isNotBlank()) {
+                        photoRead = r
+                        r.optDouble("reading").takeIf { !it.isNaN() }?.let { reading = fmt(it).replace(",", "") }
+                    }
+                }
+            }, onClose = { camera = false })
+            return
+        }
         val title = when (action) {
             "RESTOCK" -> "Restock"; "METER" -> "Meter reading"; "TRANSFER" -> item.optString("transfer_label")
             "SALE" -> "Sale"; "WASTE" -> "Loss / spoiled"; "BACKWASH" -> "Backwash"; "EDIT" -> "Edit levels"
@@ -1054,7 +1075,12 @@ object StockFeature : FeatureModule() {
                                 val decimals = item.optInt("meter_decimals", -1).takeIf { !item.isNull("meter_decimals") && it >= 0 }
                                 val faceDecimals = decimals ?: if (mu == "m3") 1 else null
                                 Text("Meter reading now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                if (faceDecimals != null) MeterFace(item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu, allowSame = true) { reading = it }
+                                OutlinedButton(onClick = { camera = true }, enabled = !photoBusy, modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (photoBusy) "Reading the photo..." else if (photoRead != null) "📷 Take the photo again" else "📷 Take a photo of the meter")
+                                }
+                                photoNote?.let { Text(it, fontSize = 12.sp, color = if (photoRead != null) AjiriwaColors.TextSecondary else AjiriwaColors.Danger) }
+                                val fromPhoto = photoRead?.optDouble("reading")?.takeIf { !it.isNaN() }
+                                if (faceDecimals != null) MeterFace(fromPhoto ?: item.optDouble("last_meter_reading").takeIf { !it.isNaN() }, faceDecimals, mu, allowSame = true) { reading = it }
                                 else OutlinedTextField(reading, { reading = it }, label = { Text("Meter now shows ($mu)") }, keyboardOptions = num, singleLine = true)
                             }
                         }
@@ -1103,6 +1129,7 @@ object StockFeature : FeatureModule() {
                                     if (reading.isNotBlank()) put("reading", reading)
                                     if (cap1.isNotBlank()) put("storage_capacity", cap1); if (cap2.isNotBlank()) put("ready_capacity", cap2)
                                     put("note", note); put("reason", freshReason)
+                                    photoRead?.optString("read_id")?.takeIf { it.isNotBlank() }?.let { put("ai_read_id", it) }   // the photo stays with the reading
                                 }).also { r ->
                                     r.put("message", "Started fresh: ${fmt(r.optDouble("storage"))} $unit in storage, ${fmt(r.optDouble("ready"))} $unit ready" +
                                         (if (r.isNull("reading")) "" else ", meter at ${fmt(r.optDouble("reading"))}") + ". Counting from now.")
@@ -1374,3 +1401,16 @@ private fun num(d: Double): String = if (d.isNaN()) "-" else if (d % 1.0 == 0.0)
 /** A litre BULK item (water): the tanks switch applies. Pure (tested). */
 internal fun isWaterTank(item: JSONObject): Boolean =
     item.optString("kind") == "BULK" && (item.optString("category").equals("water", true) || item.optString("unit").equals("L", true))
+
+/** What the Start fresh photo gave, in plain words (meter-read answer). Pure (tested). */
+internal fun freshPhotoNote(r: JSONObject): String {
+    if (r.has("error")) return when (r.optString("code")) {
+        "NO_TOKENS", "PLAN_NEEDED" -> "The photo could not be read for free and there are no check tokens. Set the reading by hand."
+        "AI_UNAVAILABLE" -> "The photo could not be read now. Set the reading by hand."
+        else -> r.optString("error").ifBlank { "The photo could not be read. Set the reading by hand." }
+    }
+    val v = r.optDouble("reading")
+    if (v.isNaN()) return "The photo is kept, but the number could not be read. Set the reading by hand."
+    val n = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+    return "The photo shows $n. Check it below and correct it if a digit is wrong; the photo is kept with the reading."
+}

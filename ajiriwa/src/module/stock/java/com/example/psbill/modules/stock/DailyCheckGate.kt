@@ -99,13 +99,14 @@ private object DailyApi {
 
 /** Photo first (owner 2026-12-12): the AI reads the meter from the photo -> {read_id, reading, range, ...};
  *  on refusal {error, code} with code NO_TOKENS / AI_UNAVAILABLE / ... (then the dials are set by hand). */
-internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: MeterShot, useAi: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
+internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: MeterShot, useAi: Boolean = false, fresh: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
     val jpeg = "image/jpeg".toMediaType()
     val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
         addFormDataPart("item_id", itemId)
         // the phone's own read (ML Kit) is tried first by the server: free when it adds up
         shot.read?.takeIf { it.isNotBlank() }?.let { addFormDataPart("app_read", it) }
         if (useAi) addFormDataPart("use_ai", "1")
+        if (fresh) addFormDataPart("fresh", "1")   // Start fresh: a first reading, never kept above the old one
         addFormDataPart("photo", shot.photo.name, shot.photo.asRequestBody(jpeg))
         shot.crop?.takeIf { it.exists() }?.let { addFormDataPart("crop", it.name, it.asRequestBody(jpeg)) }
     }.build()
