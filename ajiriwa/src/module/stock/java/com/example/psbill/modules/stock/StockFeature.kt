@@ -275,6 +275,7 @@ object StockFeature : FeatureModule() {
         }
         action?.let { (item, a) ->
             if (a == "RESTOCK_ONE") RestockOneDialog(api, item, items, onDone = { action = null; reload++ }, onDismiss = { action = null })
+            else if (a == "TANKS") TanksDialog(api, item, onDone = { action = null; reload++ }, onDismiss = { action = null })
             else ActionDialog(api, item, a, onDone = { action = null; reload++ }, onDismiss = { action = null })
         }
     }
@@ -872,8 +873,57 @@ object StockFeature : FeatureModule() {
                 if (!attendant) AssistChip(onClick = { onAction("EDIT") }, label = { Text("Edit levels") })
                 AssistChip(onClick = { onAction("STOCK_TAKE") }, label = { Text("Stock take") })
                 if (!attendant && bulk) AssistChip(onClick = { onAction("FRESH_START") }, label = { Text("Start fresh") })
+                // owner 2026-12-13 (Fortress Water): a shop with one tank never sees a purified tank
+                if (!attendant && isWaterTank(item)) AssistChip(onClick = { onAction("TANKS") },
+                    label = { Text(if (oneTank) "Tanks: one" else "Tanks: two") })
             }
         }
+    }
+
+    /**
+     * One tank or two (server stock_ledger.set_mode, PUT .../items/<id> {meter_mode}): TWO = raw tank -> filters ->
+     * purified tank (PURIFY); ONE = one tank the water goes from straight to the customers (DISPENSE). Going to one
+     * tank, what the books held in the purified tank joins the one tank, so the levels stay whole.
+     */
+    @Composable
+    private fun TanksDialog(api: Api, item: JSONObject, onDone: () -> Unit, onDismiss: () -> Unit) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val now = if (item.optString("meter_mode").uppercase() == "DISPENSE") "DISPENSE" else "PURIFY"
+        var pick by remember { mutableStateOf(now) }
+        var saving by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("How many tanks? — ${item.optString("name")}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("DISPENSE" to ("One tank" to "The water goes from this one tank straight to the customers. No purified tank is shown."),
+                        "PURIFY" to ("Two tanks" to "Raw water tank -> filters -> purified tank, then to the customers.")).forEach { (m, t) ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { pick = m }.padding(6.dp), verticalAlignment = Alignment.Top) {
+                            RadioButton(selected = pick == m, onClick = { pick = m })
+                            Column {
+                                Text(t.first, fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary)
+                                Text(t.second, fontSize = 12.sp, color = AjiriwaColors.TextMuted)
+                            }
+                        }
+                    }
+                    if (pick == "DISPENSE" && now != "DISPENSE" && item.optDouble("ready_qty", 0.0) != 0.0)
+                        Text("The ${fmt(item.optDouble("ready_qty"))} ${item.optString("unit")} in ${item.optString("ready_label")} joins ${item.optString("storage_label")}.",
+                            fontSize = 12.sp, color = AjiriwaColors.Warning)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving && pick != now, onClick = {
+                    saving = true
+                    scope.launch {
+                        runCatching { api.put("/items/${item.getString("id")}", JSONObject().put("meter_mode", pick)) }
+                            .onSuccess { Toast.makeText(context, if (pick == "DISPENSE") "One tank now" else "Two tanks now", Toast.LENGTH_SHORT).show(); onDone() }
+                            .onFailure { saving = false; Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
     }
 
     @Composable
@@ -1317,3 +1367,7 @@ object StockFeature : FeatureModule() {
 }
 
 private fun num(d: Double): String = if (d.isNaN()) "-" else if (d % 1.0 == 0.0) "%.0f".format(d) else d.toBigDecimal().stripTrailingZeros().toPlainString()
+
+/** A litre BULK item (water): the tanks switch applies. Pure (tested). */
+internal fun isWaterTank(item: JSONObject): Boolean =
+    item.optString("kind") == "BULK" && (item.optString("category").equals("water", true) || item.optString("unit").equals("L", true))

@@ -68,3 +68,14 @@ class OrderProductsTest {
         assertEquals(mapOf("a" to 2, "b1" to 1), currentQty(items))
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TanksSwitchTest {
+    @Test fun onlyWaterTanksGetTheSwitch() {
+        assertTrue(com.example.psbill.modules.stock.isWaterTank(JSONObject("""{"kind": "BULK", "category": "water", "unit": "L"}""")))
+        assertTrue(com.example.psbill.modules.stock.isWaterTank(JSONObject("""{"kind": "BULK", "unit": "L"}""")))
+        assertFalse(com.example.psbill.modules.stock.isWaterTank(JSONObject("""{"kind": "BULK", "category": "gas", "unit": "kg"}""")))
+        assertFalse(com.example.psbill.modules.stock.isWaterTank(JSONObject("""{"kind": "UNIT", "unit": "pcs"}""")))
+    }
+}
