@@ -359,8 +359,10 @@ private fun DailyCheckScreen(
     val est = cash?.optJSONObject("estimate")
     // keyed by the day, not the status object: the status refreshes every minute while the attendant is typing
     val dayKey = status.optString("day")
-    val readings = remember(dayKey) { mutableStateMapOf<String, String>() }
-    val notMoved = remember(dayKey) { mutableStateMapOf<String, Boolean>() }
+    // the form lives outside the screen (MeterForm): a redraw or a closed screen no longer loses an AI read
+    remember(dayKey) { MeterForm.forDay(dayKey); dayKey }
+    val readings = MeterForm.readings
+    val notMoved = MeterForm.notMoved
     var cashText by remember(dayKey) { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var errors by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -372,14 +374,14 @@ private fun DailyCheckScreen(
     // meter photos (owner 2026-12-10): the scanner's photo per meter; required by the business, for a reading that
     // starts the books again, or when the server says the reading does not add up (PHOTO_NEEDED)
     val photoMode = status.optString("photo_mode", "ask")
-    val shots = remember(dayKey) { mutableStateMapOf<String, MeterShot>() }
+    val shots = MeterForm.shots
     var photoAsked by remember(dayKey) { mutableStateOf<Set<String>>(emptySet()) }
     var scanning by remember { mutableStateOf<JSONObject?>(null) }
     // photo first (owner 2026-12-12): the AI's read per meter ({read_id, reading, range} or {error, code}); while one
     // is running the dials wait; with a read, the reading must stay inside its range and is saved with ai_read_id
     val aiOn = !cashOnly && photoMode != "off" && status.optJSONObject("ai") != null
-    val aiReads = remember(dayKey) { mutableStateMapOf<String, JSONObject>() }
-    var aiBusy by remember { mutableStateOf<String?>(null) }
+    val aiReads = MeterForm.aiReads
+    var aiBusy by MeterForm.aiBusy
     fun aiRange(id: String) = aiReads[id]?.optJSONObject("range")
     fun aiId(id: String) = aiReads[id]?.optString("read_id")?.takeIf { it.isNotBlank() && aiReads[id]?.has("error") != true }
     fun needsPhoto(m: JSONObject) = photoMode != "off" &&
@@ -438,7 +440,7 @@ private fun DailyCheckScreen(
                     AiReadCard(m, shots[id], aiReads[id], aiBusy == id, readings[id], onTake = { scanning = m }, ctx = ctx,
                         onUseAi = shots[id]?.let { shot -> {
                             aiBusy = id
-                            scope.launch {
+                            MeterForm.scope.launch {
                                 val r = runCatching { aiMeterRead(ctx, id, shot, useAi = true) }
                                     .getOrElse { JSONObject().put("error", it.message ?: "No internet").put("code", "NETWORK") }
                                 // a refused AI read keeps the free one (with its guide) and shows why
@@ -502,7 +504,7 @@ private fun DailyCheckScreen(
             errors.forEach { Text(it, color = AjiriwaColors.Danger, fontSize = 13.sp) }
             fun save(confirm: Set<String>, lastWrong: Set<String> = emptySet(), usePhoto: Set<String> = emptySet()) {
                     saving = true
-                    scope.launch {
+                    MeterForm.scope.launch {   // a save is never cut off by the screen closing
                         val body = JSONObject()
                         if (!cashOnly) body.put("readings", JSONArray().apply {
                             meters.forEach { m ->
@@ -541,6 +543,7 @@ private fun DailyCheckScreen(
                             r.optJSONArray("results").objects().mapNotNull { it.optString("message").takeIf { m -> m.isNotBlank() } }
                                 .joinToString("\n").takeIf { it.isNotBlank() }?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                             ActivityLog.log("daily_check_saved", detail = JSONObject().put("day", status.optString("day")), context = context)
+                            if (errs.isEmpty()) MeterForm.clear()
                             r.optJSONObject("status")?.let(onSaved)
                         }.onFailure {
                             // server not reachable (no internet, timeout, 502 during a restart): keep the reading on the
@@ -565,6 +568,7 @@ private fun DailyCheckScreen(
                                         .put("next_due", iso.format(java.util.Date(now + every * 3_600_000L)))
                                         .put("due", false).put("done", true)
                                 }))
+                                MeterForm.clear()
                                 onSaved(local)
                             } else {
                                 errors = listOf(it.message ?: "Could not save. Check the internet and try again.")
@@ -626,7 +630,7 @@ private fun DailyCheckScreen(
                 if (aiOn) {
                     aiReads.remove(id)
                     aiBusy = id
-                    scope.launch {
+                    MeterForm.scope.launch {
                         val r = runCatching { aiMeterRead(ctx, id, shot, useAi = false) }
                             .getOrElse { JSONObject().put("error", it.message ?: "No internet").put("code", "NETWORK") }
                         if (r.has("error")) ActivityLog.error("meter_read", r.optString("error"),
@@ -1130,4 +1134,28 @@ private fun DesignMeterCard(m: JSONObject, d: JSONObject, last: Double?, onReadi
             OrdersHint(litres, m.optJSONObject("check"), itemUnit, unitLabel)
         }
     }
+}
+
+/**
+ * The meter form of the day, kept outside the composition, and a scope that outlives it (2026-12-13 Aurora: the gate
+ * redrew while the AI read the photo - "The coroutine scope left the composition" - and the read was lost; the
+ * attendant had to take the photo again). A new day starts an empty form.
+ */
+internal object MeterForm {
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+    private var day: String? = null
+    val readings = mutableStateMapOf<String, String>()
+    val notMoved = mutableStateMapOf<String, Boolean>()
+    val shots = mutableStateMapOf<String, MeterShot>()
+    val aiReads = mutableStateMapOf<String, JSONObject>()
+    val aiBusy = mutableStateOf<String?>(null)
+
+    fun forDay(d: String) {
+        if (d == day) return
+        day = d
+        readings.clear(); notMoved.clear(); shots.clear(); aiReads.clear(); aiBusy.value = null
+    }
+
+    /** After a successful save: the next opening starts clean. */
+    fun clear() { readings.clear(); notMoved.clear(); shots.clear(); aiReads.clear(); aiBusy.value = null; day = null }
 }

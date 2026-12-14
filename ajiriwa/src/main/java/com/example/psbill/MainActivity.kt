@@ -1122,6 +1122,13 @@ class MainActivity : ComponentActivity() {
                 else -> "Business"
             }
             LaunchedEffect(selectedKey) { com.example.psbill.core.ActivityLog.log("screen_open", screen = selectedKey, context = context) }
+            // screen time + how long the screen took to show its data (App health on the server)
+            DisposableEffect(selectedKey) {
+                val key = selectedKey
+                val t0 = System.currentTimeMillis()
+                com.example.psbill.core.ActivityLog.ScreenLoad.opened(key)
+                onDispose { com.example.psbill.core.ActivityLog.screenTime(key, System.currentTimeMillis() - t0) }
+            }
             val requestedScreen by openRequest
             // cold start from a notification: wait until the menu is known, else the tap would land on the home screen
             LaunchedEffect(requestedScreen, drawerItems.map { it.key }) {

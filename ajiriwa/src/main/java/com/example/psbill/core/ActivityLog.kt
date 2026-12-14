@@ -32,7 +32,19 @@ object ActivityLog {
         if (app == null) app = context.applicationContext
         Branches.init(context)
         installCrashHandler()
+        runCatching { AppHealth.start(context) }
     }
+
+    /** The last events of this run, in memory, for a crash report (what the person did just before). */
+    private val recent = ArrayDeque<JSONObject>()
+
+    private fun remember(ev: JSONObject) = synchronized(recent) {
+        recent.addLast(JSONObject().put("action", ev.optString("action")).put("screen", ev.optString("screen"))
+            .put("at", ev.optString("at")).apply { ev.optJSONObject("detail")?.optString("path")?.takeIf { it.isNotBlank() }?.let { put("path", it) } })
+        while (recent.size > 30) recent.removeFirst()
+    }
+
+    private fun recentJson() = synchronized(recent) { JSONArray().also { a -> recent.forEach { a.put(it) } } }
 
     // ── errors: every failed server call and every crash, with what build it was (owner 2026-12-08: the apps are
     // built per business - white label, owner / attendant, modules - so errors are read per app on the server,
@@ -84,6 +96,10 @@ object ActivityLog {
                     put("type", e.javaClass.name)
                     put("message", (e.message ?: "").take(1000))
                     put("stack", Log.getStackTraceString(e).take(6000))
+                    AppHealth.screen?.let { put("where", it) }
+                    put("memory", AppHealth.memory(ctx))
+                    put("uptime_s", (System.currentTimeMillis() - AppHealth.startedAt) / 1000)
+                    put("recent", recentJson())
                     put("build", build(ctx))
                 }, context = ctx)
             }
@@ -114,10 +130,12 @@ object ActivityLog {
             val ev = JSONObject().apply {
                 put("action", action.take(60))
                 screen?.let { put("screen", it.take(60)) }
-                detail?.let { put("detail", it) }
+                // every event carries this run's session: crash-free sessions + journeys on the server
+                put("detail", (detail ?: JSONObject()).apply { if (!has("session")) put("session", AppHealth.session) })
                 put("at", iso.format(Date()))
                 put("client_ref", UUID.randomUUID().toString())
             }
+            remember(ev)
             synchronized(lock) {
                 val a = load(ctx)
                 a.put(ev)
@@ -171,6 +189,7 @@ object ActivityLog {
         Regex("/sms/send|/send_sms|/send-sms") to "sms_send",
         Regex("/marketing") to "marketing",
         Regex("/kiosk/wifi-pass|/wifi") to "wifi",
+        Regex("/kiosk/sms/|/kiosk/gateway|/kiosk/calls|/kiosk/contacts") to "sms_gateway",   // the phone's SMS engine, not the arcade
         Regex("/kiosk/") to "arcade",
         Regex("/customers?/") to "customer_change",
         Regex("/products?/|/catalogue") to "product_change",
@@ -185,7 +204,8 @@ object ActivityLog {
     /** A failed call (4xx / 5xx) of any method, with the server's own error text. 401 is a sign-in matter, skipped. */
     private fun logFailure(method: String, path: String, res: Response?, e: Throwable?, ms: Long) {
         val ctx = app ?: return
-        if (res != null && (res.isSuccessful || res.code == 401 || res.code == 304)) return
+        // 101 = a websocket upgraded (success); 1xx are never errors
+        if (res != null && (res.isSuccessful || res.code == 401 || res.code == 304 || res.code in 100..199)) return
         if (res == null && e == null) return
         runCatching {
             val body = res?.let { r -> runCatching { r.peekBody(4096).string() }.getOrNull() }
@@ -204,6 +224,55 @@ object ActivityLog {
         }
     }
 
+    /** A call that worked but took long (> 5 s): what makes screens feel slow. */
+    const val SLOW_MS = 5_000L
+
+    private fun slow(method: String, path: String, status: Int, ms: Long) {
+        if (ms < SLOW_MS || path.contains("/ws/")) return
+        log("slow_call", screen = AppHealth.screen, detail = JSONObject().put("kind", "slow").put("method", method)
+            .put("path", path.take(160)).put("status", status).put("ms", ms))
+    }
+
+    /**
+     * How long a screen takes to show its data: from opening it until the reads it started in its first 1.5 s
+     * have all come back ("screen_load" {ms, calls, failed}). A screen that loads nothing logs nothing.
+     */
+    object ScreenLoad {
+        private var screen: String? = null
+        private var openedAt = 0L
+        private var inflight = 0
+        private var calls = 0
+        private var failed = 0
+        private var done = true
+
+        @Synchronized fun opened(key: String) {
+            screen = key; openedAt = System.currentTimeMillis(); inflight = 0; calls = 0; failed = 0; done = false
+            AppHealth.screen = key
+        }
+
+        @Synchronized fun started(now: Long): Boolean {
+            if (done || now - openedAt > 1_500) return false
+            inflight++; calls++
+            return true
+        }
+
+        @Synchronized fun finished(ok: Boolean) {
+            if (done) return
+            inflight--
+            if (!ok) failed++
+            if (inflight > 0) return
+            done = true
+            val ms = System.currentTimeMillis() - openedAt
+            log("screen_load", screen = screen, detail = JSONObject().put("ms", ms).put("calls", calls).put("failed", failed))
+        }
+    }
+
+    /** The person left a screen: how long they stayed on it. */
+    fun screenTime(key: String, ms: Long) {
+        if (ms < 300) return
+        log("screen_time", screen = key, detail = JSONObject().put("ms", ms))
+    }
+
     private val interceptor = Interceptor { chain ->
         val req = chain.request()
         val method = req.method
@@ -212,9 +281,17 @@ object ActivityLog {
         if (SKIP.any { path.contains(it) }) return@Interceptor chain.proceed(req)
         if (!write) {
             val t0 = System.currentTimeMillis()
-            val r = chain.proceed(req)   // offline is normal on a phone: only errors the server gave are kept for reads
-            logFailure(method, path, r, null, System.currentTimeMillis() - t0)
-            return@Interceptor r
+            val counted = ScreenLoad.started(t0)
+            var r: Response? = null
+            try {
+                r = chain.proceed(req)   // offline is normal on a phone: only errors the server gave are kept for reads
+                return@Interceptor r
+            } finally {
+                val ms = System.currentTimeMillis() - t0
+                if (r != null) logFailure(method, path, r, null, ms)
+                if (r != null && r.isSuccessful) slow(method, path, r.code, ms)
+                if (counted) ScreenLoad.finished(r?.isSuccessful == true)
+            }
         }
         val started = System.currentTimeMillis()
         var res: Response? = null
@@ -227,6 +304,7 @@ object ActivityLog {
             throw e
         } finally {
             logFailure(method, path, res, failure, System.currentTimeMillis() - started)
+            if (res?.isSuccessful == true) slow(method, path, res.code, System.currentTimeMillis() - started)
             log(nameFor(method, path), detail = JSONObject().apply {
                 put("method", method)
                 put("path", path.take(160))

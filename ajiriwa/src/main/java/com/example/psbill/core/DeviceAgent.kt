@@ -246,6 +246,8 @@ object DeviceAgent {
                 put("modules", JSONArray(CompiledModules.keys.toList()))
                 put("variant", AppVariant.name)   // owner | attendant: the server offers updates of the same kind
                 put("permissions", permissions(context))
+                // default SMS app, battery optimisation, background restriction ... (a change is also logged)
+                runCatching { put("health", AppHealth.checkState(context, "heartbeat")) }
                 put("pending", pendingCounts(context))
                 put("last_sync", lastSyncJson(context))
                 LocationOutbox.last(context)?.let { put("location", it) }
