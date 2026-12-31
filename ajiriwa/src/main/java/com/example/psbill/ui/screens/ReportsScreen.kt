@@ -42,14 +42,19 @@ import java.util.concurrent.TimeUnit
  *  added by the branch interceptor). Downloaded to the app's cache, then opened or shared (WhatsApp, email, Drive). */
 @Composable
 fun ReportsScreen(ctx: ModuleContext) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        SalesDownloadCard(ctx)
+    var tab by rememberSaveable { mutableStateOf("week") }
+    Column(Modifier.fillMaxSize()) {
+        ChipTabs(listOf("week" to "Weekly report", "sales" to "Sales download"), tab, { tab = it })
+        if (tab == "week") WeeklyReport(ctx)
+        else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            SalesDownloadCard(ctx)
+        }
     }
 }
 
-private val NAIROBI: TimeZone = TimeZone.getTimeZone("Africa/Nairobi")
-private fun ymd(c: Calendar): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = NAIROBI }.format(c.time)
-private fun nowNairobi(): Calendar = Calendar.getInstance(NAIROBI)
+internal val NAIROBI: TimeZone = TimeZone.getTimeZone("Africa/Nairobi")
+internal fun ymd(c: Calendar): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = NAIROBI }.format(c.time)
+internal fun nowNairobi(): Calendar = Calendar.getInstance(NAIROBI)
 
 /** (from, to) Nairobi days, both included, for a preset key. */
 internal fun presetRange(key: String): Pair<String, String> {
@@ -69,9 +74,9 @@ internal fun presetRange(key: String): Pair<String, String> {
     return ymd(from) to ymd(to)
 }
 
-private data class Fmt3(val key: String, val label: String, val mime: String, val hint: String)
+internal data class Fmt3(val key: String, val label: String, val mime: String, val hint: String)
 
-private val FORMATS = listOf(
+internal val FORMATS = listOf(
     Fmt3("xlsx", "Excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Orders, payments, expenses + Analytics: VAT, TOT, net, per day and product. Change a rate, it recalculates."),
     Fmt3("pdf", "PDF", "application/pdf", "A short summary to print or send"),
@@ -153,17 +158,18 @@ fun SalesDownloadCard(ctx: ModuleContext) {
     }
 }
 
-private suspend fun downloadReport(context: Context, ctx: ModuleContext, from: String, to: String, fmt: String): File =
+/** [kind] = sales | weekly (both have /reports/<kind>/export on the server). */
+internal suspend fun downloadReport(context: Context, ctx: ModuleContext, from: String, to: String, fmt: String, kind: String = "sales"): File =
     withContext(Dispatchers.IO) {
-        val url = "${ctx.baseUrl}/api/v1/stock/${ctx.partnerId}/reports/sales/export?from=$from&to=$to&format=$fmt"
+        val url = "${ctx.baseUrl}/api/v1/stock/${ctx.partnerId}/reports/$kind/export?from=$from&to=$to&format=$fmt"
         val client = ActivityLog.client.newBuilder().readTimeout(120, TimeUnit.SECONDS).callTimeout(150, TimeUnit.SECONDS).build()
         client.newCall(Request.Builder().url(url).headers(ctx.headers()).build()).execute().use { r ->
             if (!r.isSuccessful) {
                 val text = r.body?.string().orEmpty()
                 val msg = runCatching { JSONObject(text).optString("error") }.getOrNull()?.takeIf { it.isNotBlank() }
-                throw IllegalStateException(when (r.code) { 403 -> "Only the owner can download the sales report."; else -> msg ?: "Could not make the report (${r.code})" })
+                throw IllegalStateException(when (r.code) { 403 -> "Only the owner can download this report."; else -> msg ?: "Could not make the report (${r.code})" })
             }
-            val name = (r.header("X-Filename") ?: "sales-$from-to-$to.$fmt").replace(Regex("[^A-Za-z0-9._-]"), "-")
+            val name = (r.header("X-Filename") ?: "$kind-$from-to-$to.$fmt").replace(Regex("[^A-Za-z0-9._-]"), "-")
             val dir = File(context.cacheDir, "reports").apply { mkdirs() }
             dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 7L * 86_400_000 }?.forEach { it.delete() }
             val out = File(dir, name)
@@ -174,7 +180,7 @@ private suspend fun downloadReport(context: Context, ctx: ModuleContext, from: S
 
 private fun uriOf(context: Context, file: File) = FileProvider.getUriForFile(context, "${context.packageName}.reports", file)
 
-private fun share(context: Context, file: File, mime: String) {
+internal fun share(context: Context, file: File, mime: String) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = mime
         putExtra(Intent.EXTRA_STREAM, uriOf(context, file))
@@ -184,7 +190,7 @@ private fun share(context: Context, file: File, mime: String) {
     context.startActivity(Intent.createChooser(send, "Share the report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
-private fun open(context: Context, file: File, mime: String) {
+internal fun open(context: Context, file: File, mime: String) {
     val view = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(uriOf(context, file), mime)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
