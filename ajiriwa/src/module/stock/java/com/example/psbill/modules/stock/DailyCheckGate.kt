@@ -185,7 +185,7 @@ internal fun DailyCheckGate(ctx: ModuleContext) {
     var reminderHiddenUntil by remember { mutableLongStateOf(0L) }
     val scope = rememberCoroutineScope()
     // offline 'Not now': the server cannot be asked, so the phone itself lets work go on 30 min, 3 times a day
-    val today = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) }
+    val today = com.example.psbill.ui.components.Fmt.today()   // read each time: the app stays open past midnight
     var localUntil by remember { mutableLongStateOf(prefs.getLong("local_snooze_until", 0L)) }
     val localUsed = if (prefs.getString("local_snooze_day", "") == today) prefs.getInt("local_snooze_count", 0) else 0
     fun keep(j: JSONObject) { status = j; fresh = true; netError = null; prefs.edit().putString("status", j.toString()).apply() }

@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,17 +27,24 @@ object OrdersFeature : FeatureModule() {
     @Composable
     override fun Content(ctx: ModuleContext) {
         var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+        // the "Close N open orders" alert (banner, notification, Today) opens To finish
+        val ask by com.example.psbill.core.OpenRequests.toFinish.collectAsState()
+        LaunchedEffect(ask) { if (ask) { tab = 1; com.example.psbill.core.OpenRequests.toFinish.value = false } }
+        // one order asked for by id: the Orders tab opens it
+        val order by com.example.psbill.core.OpenRequests.order.collectAsState()
+        LaunchedEffect(order) { if (order != null) tab = 0 }
         androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
-            androidx.compose.material3.TabRow(selectedTabIndex = tab, containerColor = com.example.psbill.ui.theme.AjiriwaColors.Canvas,
+            androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab, edgePadding = androidx.compose.ui.unit.Dp(0f), containerColor = com.example.psbill.ui.theme.AjiriwaColors.Canvas,
                 contentColor = com.example.psbill.ui.theme.AjiriwaColors.Primary) {
-                listOf("Orders", "My deliveries", "Feedback").forEachIndexed { i, t ->
+                listOf("Orders", "To finish", "My deliveries", "Feedback").forEachIndexed { i, t ->
                     androidx.compose.material3.Tab(selected = tab == i, onClick = { tab = i }, text = { androidx.compose.material3.Text(t) })
                 }
             }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     0 -> OrdersScreen(ctx.server, ctx.headers, partnerId = ctx.partnerId)
-                    1 -> MyDeliveries(ctx)
+                    1 -> com.example.psbill.ui.screens.ToFinishScreen(ctx)
+                    2 -> MyDeliveries(ctx)
                     else -> com.example.psbill.ui.FeedbackScreen(ctx.baseUrl, ctx.headers, ctx.partnerId)
                 }
             }

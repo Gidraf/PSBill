@@ -60,9 +60,11 @@ private suspend fun api(context: Context, path: String, body: JSONObject? = null
 
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
-private val dayFmt get() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+/** Days are the shop's (Nairobi), like the server's, whatever the phone's time zone. */
+private val NAIROBI = TimeZone.getTimeZone("Africa/Nairobi")
+private val dayFmt get() = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = NAIROBI }
 
-private fun daysAgo(n: Int): String = dayFmt.format(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -n) }.time)
+private fun daysAgo(n: Int): String = dayFmt.format(Calendar.getInstance(NAIROBI).apply { add(Calendar.DAY_OF_YEAR, -n) }.time)
 
 private fun ago(iso: String?): String {
     if (iso.isNullOrBlank()) return "never"
@@ -760,7 +762,7 @@ private fun DataRow(stream: String, r: JSONObject) {
 private val MOVE_PERIODS = listOf("Today", "Yesterday", "This week", "This month", "This year")
 
 private fun movePeriod(i: Int): Pair<String, String> {
-    val c = Calendar.getInstance()
+    val c = Calendar.getInstance(NAIROBI)
     val today = dayFmt.format(c.time)
     return when (i) {
         1 -> daysAgo(1) to daysAgo(1)
