@@ -227,7 +227,8 @@ private fun TanksCard(ctx: ModuleContext, tanks: List<JSONObject>, filters: JSON
             }
             Spacer(Modifier.height(Space.sm))
         }
-        filters?.let { f ->
+        // a shop that buys its water purified has no filters to change
+        filters?.takeIf { !it.b("no_filters") && it.s("status") != "none" }?.let { f ->
             val st = f.s("status")
             val tone = when (st) { "overdue" -> Tone.Bad; "due_soon" -> Tone.Warn; "ok" -> Tone.Good; else -> Tone.Info }
             KeyValue("Filters", when (st) {

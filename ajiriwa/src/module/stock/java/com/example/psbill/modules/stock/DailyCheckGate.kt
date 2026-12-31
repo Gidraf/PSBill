@@ -74,7 +74,7 @@ private object DailyApi {
     suspend fun call(ctx: ModuleContext, req: Request.Builder): JSONObject = withContext(Dispatchers.IO) {
         http.newCall(req.headers(ctx.headers()).build()).execute().use { r ->
             val body = runCatching { JSONObject(r.body?.string().orEmpty().ifBlank { "{}" }) }.getOrElse { JSONObject() }
-            if (!r.isSuccessful && body.optJSONArray("errors") == null) throw IOException(body.optString("error").ifBlank { "Request failed (${r.code})" })
+            if (!r.isSuccessful && body.optJSONArray("errors") == null) throw IOException(body.optString("error").ifBlank { "Something went wrong. Please try again." })
             body
         }
     }
@@ -114,7 +114,7 @@ internal suspend fun aiMeterRead(ctx: ModuleContext, itemId: String, shot: Meter
     val req = Request.Builder().url("${ctx.baseUrl}/api/v1/stock/${ctx.partnerId}/meter-read").post(body).headers(ctx.headers()).build()
     ActivityLog.client.newCall(req).execute().use { r ->
         val o = runCatching { JSONObject(r.body?.string().orEmpty().ifBlank { "{}" }) }.getOrElse { JSONObject() }
-        if (!r.isSuccessful && !o.has("error")) o.put("error", "Request failed (${r.code})")
+        if (!r.isSuccessful && !o.has("error")) o.put("error", "Something went wrong. Please try again.")
         o
     }
 }
@@ -125,7 +125,7 @@ internal suspend fun buyAiChecks(ctx: ModuleContext, checks: Int): JSONObject = 
     val req = Request.Builder().url("${ctx.baseUrl}/api/v1/stock/${ctx.partnerId}/ai-checks/buy").post(body).headers(ctx.headers()).build()
     ActivityLog.client.newCall(req).execute().use { r ->
         val o = runCatching { JSONObject(r.body?.string().orEmpty().ifBlank { "{}" }) }.getOrElse { JSONObject() }
-        if (!r.isSuccessful && !o.has("error")) o.put("error", "Request failed (${r.code})")
+        if (!r.isSuccessful && !o.has("error")) o.put("error", "Something went wrong. Please try again.")
         o
     }
 }

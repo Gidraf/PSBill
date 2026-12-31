@@ -13,8 +13,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,6 +58,8 @@ fun AppShell(
     onSelect: (String) -> Unit,
     onLogout: () -> Unit,
     topBarActions: @Composable () -> Unit = {},
+    /** The shops / business lines this login can switch between (More); null = only one, or not loaded yet. */
+    shops: ShopsState? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     val bottom = bottomKeys.mapNotNull { k -> items.firstOrNull { it.key == k } }
@@ -131,7 +135,7 @@ fun AppShell(
                 label = "screen",
             ) { key ->
                 if (key != selectedKey) Box(Modifier.fillMaxSize())
-                else if (key == MORE_KEY) MoreHub(brandName, subtitle, items.filter { it.key !in bottomKeys }, onSelect, onLogout)
+                else if (key == MORE_KEY) MoreHub(brandName, subtitle, items.filter { it.key !in bottomKeys }, onSelect, onLogout, shops)
                 else content(Modifier.fillMaxSize())
             }
         }
@@ -147,7 +151,8 @@ private fun shortTitle(t: String) = when (t) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoreHub(brandName: String, subtitle: String, items: List<NavModule>, onSelect: (String) -> Unit, onLogout: () -> Unit) {
+private fun MoreHub(brandName: String, subtitle: String, items: List<NavModule>, onSelect: (String) -> Unit, onLogout: () -> Unit,
+                    shops: ShopsState? = null) {
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item {
@@ -157,7 +162,22 @@ private fun MoreHub(brandName: String, subtitle: String, items: List<NavModule>,
                     Spacer(Modifier.width(Space.md))
                     Column(Modifier.weight(1f)) {
                         Text(brandName, style = MaterialTheme.typography.titleMedium, color = AjiriwaColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (shops != null) Text(shops.currentName, style = MaterialTheme.typography.bodyMedium, color = AjiriwaColors.Primary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                    }
+                }
+            }
+        }
+        if (shops != null) {
+            item { SectionHeader("Switch shop") }
+            item {
+                AppCard(padding = 0.dp) {
+                    shops.options.forEachIndexed { i, shop ->
+                        ListRow(shop.name, leading = { Icon(Icons.Filled.Place, null, tint = AjiriwaColors.Primary) },
+                            trailing = { if (shop.id == shops.current) Icon(Icons.Filled.Check, "Showing now", tint = AjiriwaColors.Primary) },
+                            onClick = { shops.pick(shop.id) })
+                        if (i < shops.options.size - 1) RowDivider(56.dp)
                     }
                 }
             }

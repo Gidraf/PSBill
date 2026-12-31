@@ -276,6 +276,13 @@ object StockFeature : FeatureModule() {
         }
         action?.let { (item, a) ->
             if (a == "RESTOCK_ONE") RestockOneDialog(api, item, items, onDone = { action = null; reload++ }, onDismiss = { action = null })
+            else if (a == "METER_PICTURE") androidx.compose.ui.window.Dialog(onDismissRequest = { action = null },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+                val context = LocalContext.current
+                MeterDesignPicker(ctx, item, onPicked = { name ->
+                    Toast.makeText(context, "Saved: $name", Toast.LENGTH_SHORT).show(); action = null; reload++
+                }, onClose = { action = null })
+            }
             else if (a == "TANKS") TanksDialog(api, item, onDone = { action = null; reload++ }, onDismiss = { action = null })
             else ActionDialog(api, item, a, onDone = { action = null; reload++ }, onDismiss = { action = null })
         }
@@ -877,6 +884,9 @@ object StockFeature : FeatureModule() {
                 // owner 2026-12-13 (Fortress Water): a shop with one tank never sees a purified tank
                 if (!attendant && isWaterTank(item)) AssistChip(onClick = { onAction("TANKS") },
                     label = { Text(if (oneTank) "Tanks: one" else "Tanks: two") })
+                // which meter the shop has, picked by picture: the reading screen is drawn like it (owner only)
+                if (!attendant && item.optBoolean("meter_enabled") && isWaterTank(item)) AssistChip(onClick = { onAction("METER_PICTURE") },
+                    label = { Text("Meter picture") })
             }
         }
     }

@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,32 +51,76 @@ private data class BranchInfo(val items: List<BranchItem>, val canPickAll: Boole
 
 private const val MARK_MAX_M = 50f
 
+/** The last list of this login, so the top bar and the More menu show the same shops at once. */
+private object BranchCache {
+    @Volatile var key: String = ""
+    @Volatile var info: BranchInfo? = null
+}
+
+/** Loads the shops (GET /api/v1/branches/<pid>) and drops a picked shop that is gone. Shared by the picker and More. */
+@Composable
+private fun rememberBranchInfo(ctx: ModuleContext, current: MutableState<String>): BranchInfo? {
+    val context = LocalContext.current
+    val key = ctx.partnerId + "|" + ctx.userJson.hashCode()     // two logins of one business may see different shops
+    var info by remember(key) { mutableStateOf(BranchCache.info.takeIf { BranchCache.key == key }) }
+    LaunchedEffect(key) {
+        Branches.init(context)
+        current.value = Branches.current
+        if (ctx.partnerId.isBlank()) return@LaunchedEffect
+        val fresh = withContext(Dispatchers.IO) { load(ctx) } ?: return@LaunchedEffect
+        BranchCache.key = key
+        BranchCache.info = fresh
+        info = fresh
+        if (current.value.isNotBlank() && (fresh.items + fresh.businesses).none { it.id == current.value }) {   // removed / not mine any more
+            Branches.set(context, ctx.partnerId, "")
+            current.value = ""
+        }
+    }
+    return info
+}
+
+private fun allLabel(i: BranchInfo) =
+    if (i.locked.isNotEmpty()) "All my shops" else if (i.items.isEmpty()) "All businesses" else "All shops"
+
+private fun currentLabel(i: BranchInfo, current: String): String =
+    (i.items + i.businesses).firstOrNull { it.id == current }?.name
+        ?: if (!i.canPickAll && i.items.size == 1) i.items[0].name else allLabel(i)
+
+private fun canPick(i: BranchInfo) = i.canPickAll || i.items.size > 1 || i.businesses.isNotEmpty()
+
+/** One row of More -> Switch shop ([id] empty = all of them). */
+class ShopOption(val id: String, val name: String)
+
+/** The shops and business lines for More, picked exactly like in the top bar. */
+class ShopsState(val options: List<ShopOption>, val current: String, val currentName: String, val pick: (String) -> Unit)
+
+/** Null while loading and for a login with fewer than two shops / business lines: nothing to switch. */
+@Composable
+fun rememberShops(ctx: ModuleContext): ShopsState? {
+    val context = LocalContext.current
+    val current = remember { mutableStateOf(Branches.current) }
+    val i = rememberBranchInfo(ctx, current) ?: return null
+    val places = i.items + i.businesses
+    if (places.size < 2 || !canPick(i)) return null
+    val options = listOf(ShopOption("", allLabel(i))) + places.map { ShopOption(it.id, it.name) }
+    return ShopsState(options, current.value, currentLabel(i, current.value)) { id -> pick(context, ctx, id) { current.value = it } }
+}
+
 /**
  * Top bar branch picker (server GET /api/v1/branches/<pid>). Hidden for one-shop businesses. Owners pick
- * "All branches" or one; branch staff see their branch. Attendants whose role has `branches.edit` get
+ * "All shops" or one; branch staff see their branch. Attendants whose role has `branches.edit` get
  * "Mark this shop here" (GPS, only in a build that declares location - never in the owner app).
  */
 @Composable
 fun BranchPicker(ctx: ModuleContext) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var info by remember { mutableStateOf<BranchInfo?>(null) }
     var open by remember { mutableStateOf(false) }
     var marking by remember { mutableStateOf(false) }
     var confirmMark by remember { mutableStateOf(false) }
-    var current by remember { mutableStateOf(Branches.current) }
-
-    LaunchedEffect(ctx.partnerId) {
-        Branches.init(context)
-        current = Branches.current
-        if (ctx.partnerId.isBlank()) return@LaunchedEffect
-        info = withContext(Dispatchers.IO) { load(ctx) }
-        val i = info ?: return@LaunchedEffect
-        if (current.isNotBlank() && (i.items + i.businesses).none { it.id == current }) {   // removed / not mine any more
-            Branches.set(context, ctx.partnerId, "")
-            current = ""
-        }
-    }
+    val currentState = remember { mutableStateOf(Branches.current) }
+    var current by currentState
+    val info = rememberBranchInfo(ctx, currentState)
 
     val markHere: () -> Unit = {
         marking = true
@@ -92,11 +137,9 @@ fun BranchPicker(ctx: ModuleContext) {
 
     val i = info ?: return
     if (i.items.isEmpty() && i.businesses.isEmpty()) return
-    val label = (i.items + i.businesses).firstOrNull { it.id == current }?.name
-        ?: if (!i.canPickAll && i.items.size == 1) i.items[0].name
-        else if (i.locked.isNotEmpty()) "All my branches" else if (i.items.isEmpty()) "All businesses" else "All branches"
+    val label = currentLabel(i, current)
     val canMarkHere = i.canMark && !i.isOwner && i.items.any { it.id == target(i, current) } && Branches.buildHasLocation(context)
-    val pickable = i.canPickAll || i.items.size > 1 || i.businesses.isNotEmpty()
+    val pickable = canPick(i)
 
     Box {
         TextButton(onClick = { if (pickable || canMarkHere) open = true }) {
@@ -105,7 +148,7 @@ fun BranchPicker(ctx: ModuleContext) {
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (pickable) {
-                DropdownMenuItem(text = { Text(if (i.locked.isNotEmpty()) "All my branches" else if (i.items.isEmpty()) "All businesses" else "All branches") },
+                DropdownMenuItem(text = { Text(allLabel(i), fontWeight = if (current.isBlank()) FontWeight.Bold else null) },
                     onClick = { open = false; pick(context, ctx, "") { current = it } })
                 i.items.forEach { b ->
                     DropdownMenuItem(text = { Text(b.name, fontWeight = if (b.id == current) FontWeight.Bold else null) },
@@ -128,7 +171,7 @@ fun BranchPicker(ctx: ModuleContext) {
     }
 
     if (confirmMark) {
-        val name = i.items.firstOrNull { it.id == target(i, current) }?.name ?: "this branch"
+        val name = i.items.firstOrNull { it.id == target(i, current) }?.name ?: "this shop"
         AlertDialog(
             onDismissRequest = { confirmMark = false },
             title = { Text("Mark $name here?") },
@@ -185,7 +228,7 @@ private fun load(ctx: ModuleContext): BranchInfo? = runCatching {
 
 @SuppressLint("MissingPermission")
 private suspend fun mark(context: Context, ctx: ModuleContext, branchId: String?): String {
-    if (branchId == null) return "Pick the branch first."
+    if (branchId == null) return "Pick the shop first."
     val loc = runCatching {
         val client = LocationServices.getFusedLocationProviderClient(context)
         val task = client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token)
@@ -203,7 +246,7 @@ private suspend fun mark(context: Context, ctx: ModuleContext, branchId: String?
             ActivityLog.client.newCall(req).execute().use { r ->
                 val text = r.body?.string().orEmpty()
                 if (r.isSuccessful) "Shop location saved (GPS within ${loc.accuracy.toInt()} m)."
-                else runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "Could not save (${r.code})."
+                else runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "Could not save the shop location. Try again."
             }
         }.getOrElse { "No connection. Try again." }
     }

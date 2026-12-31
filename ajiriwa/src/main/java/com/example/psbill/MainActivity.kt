@@ -1165,6 +1165,7 @@ class MainActivity : ComponentActivity() {
                 selectedKey = selectedKey,
                 onSelect = { key -> selectedKey = key },
                 onLogout = doLogout,
+                shops = com.example.psbill.ui.rememberShops(moduleCtx),
                 topBarActions = {
                     com.example.psbill.ui.VariantBadge()
                     com.example.psbill.ui.BranchPicker(moduleCtx)
