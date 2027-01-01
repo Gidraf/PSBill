@@ -37,92 +37,210 @@ internal fun weekRange(back: Int, today: Calendar = nowNairobi()): Pair<String, 
     return from to ymd(c)
 }
 
-/** The tank's week as signed steps, zero steps left out: (label, litres). The start and the end always show. */
+/** The day, week (Monday to Sunday) or calendar month [back] steps before today, first and last day both included. */
+internal fun periodRange(kind: String, back: Int, today: Calendar = nowNairobi()): Pair<String, String> = when (kind) {
+    "day" -> (today.clone() as Calendar).run { add(Calendar.DAY_OF_YEAR, -back); ymd(this) to ymd(this) }
+    "month" -> (today.clone() as Calendar).run {
+        set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, -back)
+        val from = ymd(this)
+        set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        from to ymd(this)
+    }
+    else -> weekRange(back, today)
+}
+
+internal fun periodTitle(kind: String, back: Int): String = when (kind) {
+    "day" -> when (back) { 0 -> "Today so far"; 1 -> "Yesterday"; else -> "$back days ago" }
+    "month" -> when (back) { 0 -> "This month so far"; 1 -> "Last month"; else -> "$back months ago" }
+    else -> when (back) { 0 -> "This week so far"; 1 -> "Last week"; else -> "$back weeks ago" }
+}
+
+/** "12% more than last Friday": only finished days are compared (server: weekly_flow.compare_range). Null = nothing to say. */
+internal fun compareLine(m: JSONObject?): String? {
+    val c = m.obj("compare")
+    val pct = if (c == null) m.d("change_pct") else c.d("change_pct")
+    val than = c.s("label", "the week before")
+    val before = (if (c == null) m.d("previous_sales") else c.d("previous")) ?: 0.0
+    return when {
+        before <= 0.0 -> null
+        pct == null -> "${than.replaceFirstChar { it.uppercase() }}: ${Fmt.kes(before)}"
+        pct == 0.0 -> "The same as $than"
+        else -> "${Fmt.num(abs(pct))}% ${if (pct > 0) "more" else "less"} than $than (${Fmt.kes(before)})"
+    }
+}
+
+/** The tank's walk as signed steps, zero steps left out: (label, litres). The start and the end always show. */
 internal fun waterSteps(w: JSONObject?, other: String = "Orders of another week"): List<Pair<String, Double>> {
     fun v(k: String) = w.d(k) ?: 0.0
-    val steps = listOf("Restocked" to v("restocked"), "Sold" to -v("sold"), "Packed into bottles" to -v("into_packs"),
-        "Thrown or backwash" to -v("thrown"), "Tank counts" to v("counts"), other to v("other_week"))
+    val steps = listOf("Restocked" to v("restocked"), "Sold" to -v("sold"), "Packed into bottles" to v("into_ice") - v("into_packs"),
+        "Frozen into ice" to -v("into_ice"), "Thrown or backwash" to -v("thrown"), "Tank counts" to v("counts"), other to v("other_week"))
     return listOf("At the start" to v("opening")) + steps.filter { abs(it.second) >= 1 } + ("At the end" to v("closing"))
 }
+
+/**
+ * One stock item from start to left. Start, Left and (water, packed) Sold always show; what came in, was packed, thrown or corrected
+ * only when it happened - so a day without a restock or packing reads just start, sold, left.
+ */
+internal fun itemSteps(s: JSONObject): List<Pair<String, Double>> {
+    fun v(k: String) = s.d(k) ?: 0.0
+    val water = s.s("kind") == "water"
+    val sells = water || s.s("kind") == "packed"      // bottles, seals and packing bags are used, hardly ever sold alone
+    val made = if (s.s("unit") == "kg") "Made" else "Packed"
+    val steps = listOf("Restocked" to v("restocked") + v("restocked_ready"), made to v("packed_here"), "Sold" to -v("sold"),
+        (if (water) "Into bottles" else "Into packs") to v("into_ice") - v("into_packs"), "Into ice" to -v("into_ice"),
+        "Thrown" to -v("thrown"), "Counted" to v("counts") + v("other_day") + v("other_week"))
+    return listOf("Start" to v("opening")) + steps.filter { (it.first == "Sold" && sells) || abs(it.second) >= 0.05 }.map { it.first to it.second + 0.0 } + ("Left" to v("closing"))
+}
+
+/** "M-Pesa 150 · Cash 50 · No payment found 20"; "" when the server sends no payment split. */
+internal fun paidLine(s: JSONObject?): String = listOf("mpesa" to "M-Pesa", "bank" to "Bank", "cash" to "Cash", "unlinked" to "No payment found")
+    .mapNotNull { (k, label) -> s.d(k)?.takeIf { it >= 1 }?.let { "$label ${Fmt.num(it)}" } }.joinToString(" · ")
 
 internal fun signed(v: Double): String = (if (v > 0) "+" else "") + Fmt.litres(v)
 
 /**
- * The owner's week on the phone (GET /api/v1/stock/<pid>/reports/weekly, CVPAP weekly_flow.py): money, the tanks from
- * Monday to Sunday, restocks, the meter, packed goods, filters, expenses - then the same week as PDF, Excel or CSV.
+ * The owner's day, week or month (GET /api/v1/stock/<pid>/reports/weekly, CVPAP weekly_flow.py), in the order an owner
+ * asks: how much did we sell, what needs checking, how was it paid, what is left, then every tank and product from start
+ * to left - and the same report as PDF, Excel or CSV.
  */
 @Composable
-fun WeeklyReport(ctx: ModuleContext) {
+fun PeriodReport(ctx: ModuleContext, kind: String) {
     val api = remember(ctx.server, ctx.partnerId) { Api(ctx) }
-    var back by rememberSaveable { mutableIntStateOf(0) }
-    val (from, to) = remember(back) { weekRange(back) }
+    var back by rememberSaveable(kind) { mutableIntStateOf(0) }
+    val (from, to) = remember(kind, back) { periodRange(kind, back) }
     val res = rememberResource(api, "/api/v1/stock/${ctx.partnerId}/reports/weekly?from=$from&to=$to")
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { back++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Week before") }
+            IconButton(onClick = { back++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "The $kind before") }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(when (back) { 0 -> "This week so far"; 1 -> "Last week"; else -> "$back weeks ago" },
-                    style = MaterialTheme.typography.titleMedium, color = AjiriwaColors.TextPrimary)
-                Text("${Fmt.day(from)} to ${Fmt.day(to)}", style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                Text(periodTitle(kind, back), style = MaterialTheme.typography.titleMedium, color = AjiriwaColors.TextPrimary)
+                Text(if (from == to) Fmt.day(from) else "${Fmt.day(from)} to ${Fmt.day(to)}", style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
             }
-            IconButton(onClick = { back-- }, enabled = back > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Week after") }
+            IconButton(onClick = { back-- }, enabled = back > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "The $kind after") }
         }
         ResourceList(res) { d ->
-            weekSections(d)
+            sections(ctx, kind, d)
             item(key = "files") { WeekFiles(ctx, d.s("from", from), d.s("to", to)) }
         }
     }
 }
 
-private fun LazyListScope.weekSections(d: JSONObject) {
+private fun LazyListScope.sections(ctx: ModuleContext, kind: String, d: JSONObject) {
     val water = d.obj("water")
-    item(key = "kpis") { WeekKpis(d.obj("money"), water) }
+    val money = d.obj("money")
+    val days = d.arr("days")
+    val none = "None recorded " + if (kind == "day") "on this day" else "this $kind"
+    item(key = "sales") { SalesCard(money, days, kind) }
     val notes = d.arr("notes")
     if (notes.isNotEmpty()) item(key = "notes") {
+        var all by rememberSaveable { mutableStateOf(false) }
         Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             SectionHeader("To check")
-            notes.forEach { Banner(it.s("text"), tone = if (it.s("tone") == "bad") Tone.Bad else Tone.Warn) }
+            (if (all) notes else notes.take(3)).forEach { Banner(it.s("text"), tone = if (it.s("tone") == "bad") Tone.Bad else Tone.Warn) }
+            if (notes.size > 3) TextButton(onClick = { all = !all }) { Text(if (all) "Show less" else "Show all ${notes.size}") }
         }
     }
-    if (water != null) item(key = "water") { WaterWalk(water) }
-    item(key = "days") { DayByDay(d.arr("days"), water != null) }
-    item(key = "restocks") { Restocks(d.arr("restocks")) }
-    d.obj("meter")?.let { m -> item(key = "meter") { MeterProgress(m, water, d.arr("days")) } }
-    if (d.arr("packed").isNotEmpty() || d.arr("bundles").isNotEmpty()) item(key = "packed") { Packed(d.arr("packed"), d.arr("bundles")) }
+    item(key = "money") { MoneyReceived(money) }
+    if (((money.d("expenses") ?: 0.0) + (money.d("supplies") ?: 0.0)) > 0) item(key = "left") { WhatIsLeft(money) }
+    if (water != null) item(key = "water") { WaterWalk(water, if (kind == "day") "Orders of another day" else "Orders of another $kind") }
+    val rows = (if (kind == "day") days.firstOrNull().arr("stock").ifEmpty { d.arr("stock") } else d.arr("stock")).filter { it.s("kind") != "water" }
+    if (rows.isNotEmpty()) item(key = "stock") { StockCard(rows) }
+    d.obj("ice")?.let { i -> item(key = "ice") { IceCard(i) { ctx.navigateTo("ice") } } }
+    if (kind != "day" && days.isNotEmpty()) item(key = "days") { DayByDay(days, water != null, kind) }
+    if (d.arr("products").isNotEmpty()) item(key = "products") { Products(d.arr("products"), d.arr("bundles")) }
+    item(key = "restocks") { Restocks(d.arr("restocks"), none) }
+    d.obj("meter")?.let { m -> item(key = "meter") { MeterProgress(m, water, days) } }
     d.obj("filters")?.let { f -> item(key = "filters") { Filters(f) } }
-    item(key = "expenses") { Expenses(d.obj("expenses"), d.obj("money")) }
-    if (d.arr("products").isNotEmpty()) item(key = "products") { Products(d.arr("products")) }
-    val other = d.arr("stock").filter { it.s("kind") == "goods" || it.s("kind") == "supplies" }
-    if (other.isNotEmpty()) item(key = "stock") { OtherStock(other) }
+    item(key = "expenses") { Expenses(d.obj("expenses"), money, none) }
 }
 
 @Composable
-private fun WeekKpis(m: JSONObject?, water: JSONObject?) {
-    val change = m.d("change_pct")
-    val left = m.d("left") ?: 0.0
-    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        KpiRow {
-            KpiCard("Sales", Fmt.kes(m.d("sales")), Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.ShoppingCart,
-                hint = if (change == null) "${m.i("orders")} orders" else "${if (change > 0) "+" else ""}${Fmt.num(change)}% on the week before",
-                hintColor = if ((change ?: 0.0) < 0) AjiriwaColors.Danger else AjiriwaColors.TextSecondary)
-            if (water != null) KpiCard("Water sold", Fmt.litres(water.d("sold")), Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.WaterDrop,
-                hint = "${m.i("orders")} orders", accent = AjiriwaColors.Secondary)
-            else KpiCard("Orders", Fmt.num(m.d("orders")), Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.Receipt)
-        }
-        KpiRow {
-            KpiCard("Money received", Fmt.kes(m.d("money_in")), Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.Payments,
-                hint = "Cash ${Fmt.kes(m.d("cash"))}", accent = AjiriwaColors.Success)
-            KpiCard("Left", Fmt.kes(left), Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.Savings,
-                hint = "after ${Fmt.kes((m.d("expenses") ?: 0.0) + (m.d("supplies") ?: 0.0))} spent",
-                accent = if (left < 0) AjiriwaColors.Danger else AjiriwaColors.Success)
-        }
+private fun SalesCard(m: JSONObject?, days: List<JSONObject>, kind: String) = AppCard {
+    Text("Sales", style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextSecondary)
+    Text(Fmt.kes(m.d("sales")), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary)
+    compareLine(m)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = AjiriwaColors.TextPrimary) }
+    val today = m.obj("compare")?.let { c -> c.s("now_to").isNotBlank() && days.lastOrNull().s("day") > c.s("now_to") } == true
+    Text("${m.i("orders")} orders" + if (today) ". The comparison leaves today out until it is over." else "",
+        style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+    if (days.size > 1) {
+        Spacer(Modifier.height(Space.sm))
+        BarChart(days.map { ChartPoint(dayLabel(it.s("day"), kind), (it.d("sales") ?: 0.0).coerceAtLeast(0.0)) }, height = 110.dp)
     }
 }
 
+private fun dayLabel(iso: String, kind: String) = if (kind == "month") iso.takeLast(2).trimStart('0') else Fmt.dayShort(iso)
+
 @Composable
-private fun WaterWalk(w: JSONObject) = AppCard {
+private fun MoneyReceived(m: JSONObject?) = AppCard {
+    SectionHeader("Money received")
+    KeyValue("M-Pesa", Fmt.kes(m.d("mpesa")))
+    if ((m.d("bank") ?: 0.0) > 0) KeyValue("Bank", Fmt.kes(m.d("bank")))
+    KeyValue("Cash", Fmt.kes(m.d("cash")))
+    RowDivider(0.dp)
+    KeyValue("Total", Fmt.kes(m.d("money_in")), strong = true)
+    val gap = (m.d("sales") ?: 0.0) - (m.d("money_in") ?: 0.0)
+    if (abs(gap) >= 1) Text(if (gap > 0) "${Fmt.kes(gap)} of the sales has no payment yet." else "${Fmt.kes(-gap)} more came in than was sold: older orders being paid, or sales not recorded.",
+        style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+}
+
+@Composable
+private fun WhatIsLeft(m: JSONObject?) = AppCard {
+    val left = m.d("left") ?: 0.0
+    SectionHeader("What is left")
+    KeyValue("Sales", Fmt.kes(m.d("sales")))
+    KeyValue("Expenses", "- " + Fmt.kes(m.d("expenses")))
+    (m.d("supplies") ?: 0.0).takeIf { it > 0 }?.let { KeyValue("Bundle supplies used", "- " + Fmt.kes(it)) }
+    RowDivider(0.dp)
+    KeyValue("Left", Fmt.kes(left), strong = true, valueColor = if (left < 0) AjiriwaColors.Danger else AjiriwaColors.Success)
+}
+
+/** Packed water, ice, bottles: each from start to left, and how its money came in. */
+@Composable
+private fun StockCard(rows: List<JSONObject>) = AppCard {
+    SectionHeader("Packed water and other stock", subtitle = "From what you started with to what is left")
+    rows.forEachIndexed { i, s ->
+        if (i > 0) RowDivider(0.dp)
+        StockRow(s)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StockRow(s: JSONObject) = Column(Modifier.fillMaxWidth().padding(vertical = Space.sm)) {
+    val unit = s.s("unit").takeIf { it.isNotBlank() && it != "pcs" }
+    Text(s.s("name").removeSuffix(" (packed)") + (if (s.s("kind") == "packed") ", packed" else "") + (unit?.let { " ($it)" } ?: ""),
+        style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
+    val steps = itemSteps(s)
+    FlowRow(Modifier.fillMaxWidth().padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        steps.forEachIndexed { i, (label, v) ->
+            val end = i == 0 || i == steps.lastIndex
+            Column {
+                Text(if (end || v == 0.0) num(v) else (if (v > 0) "+" else "") + num(v), style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (end) FontWeight.Bold else FontWeight.Medium,
+                    color = when { end && v < 0 -> AjiriwaColors.Danger; !end && v > 0 -> AjiriwaColors.Success; else -> AjiriwaColors.TextPrimary })
+                Text(label, style = MaterialTheme.typography.labelSmall, color = AjiriwaColors.TextSecondary)
+            }
+        }
+    }
+    val paid = paidLine(s)
+    if (paid.isNotBlank()) Text("${Fmt.kes(s.d("money"))}: $paid", Modifier.padding(top = Space.xs), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+}
+
+@Composable
+private fun IceCard(i: JSONObject, open: () -> Unit) = AppCard {
+    SectionHeader("Ice", action = "Open", onAction = open)
+    (i.d("litres") ?: 0.0).takeIf { it > 0 }?.let { KeyValue("Water frozen", Fmt.litres(it)) }
+    (i.d("kg") ?: 0.0).takeIf { it > 0 }?.let { KeyValue("Ice made", "${num(it)} kg") }
+    KeyValue("Bags sent in cooler boxes", num(i.d("bags_sent")))
+    (i.d("rent") ?: 0.0).takeIf { it > 0 }?.let { KeyValue("Box rent charged", Fmt.kes(it)) }
+    (i.d("not_paid") ?: 0.0).takeIf { it > 0 }?.let { KeyValue("Ice and rent not paid yet", Fmt.kes(it), valueColor = AjiriwaColors.Warning) }
+    KeyValue("Boxes at customers now", num(i.d("boxes_out")))
+}
+
+@Composable
+private fun WaterWalk(w: JSONObject, other: String) = AppCard {
     SectionHeader("Water in the tanks", subtitle = "What came in, what went out, what is left")
-    val steps = waterSteps(w)
+    val steps = waterSteps(w, other)
     steps.forEachIndexed { i, (label, v) ->
         val end = i == 0 || i == steps.lastIndex
         if (i == steps.lastIndex) RowDivider(0.dp)
@@ -139,16 +257,17 @@ private fun WaterWalk(w: JSONObject) = AppCard {
 
 /** One chart (pick what it shows) and one row per day; tap a day for its details. */
 @Composable
-private fun DayByDay(days: List<JSONObject>, water: Boolean) {
+private fun DayByDay(days: List<JSONObject>, water: Boolean, kind: String) {
+    var all by rememberSaveable { mutableStateOf(false) }
     var show by rememberSaveable { mutableStateOf(if (water) "sold" else "sales") }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     AppCard {
         SectionHeader("Day by day", subtitle = "Tap a day to see more")
         ChipTabs(listOfNotNull(("sold" to "Litres sold").takeIf { water }, "sales" to "Sales", "expenses" to "Expenses"), show, { show = it })
-        BarChart(days.map { ChartPoint(Fmt.dayShort(it.s("day")), (it.d(show) ?: 0.0).coerceAtLeast(0.0)) }, height = 120.dp,
+        BarChart(days.map { ChartPoint(dayLabel(it.s("day"), kind), (it.d(show) ?: 0.0).coerceAtLeast(0.0)) }, height = 120.dp,
             color = if (show == "expenses") AjiriwaColors.Warning else if (show == "sold") AjiriwaColors.Secondary else AjiriwaColors.Series[0])
         Spacer(Modifier.height(Space.sm))
-        days.forEach { d ->
+        (if (all || days.size <= 7) days else days.takeLast(7)).forEach { d ->
             val key = d.s("day")
             Column(Modifier.fillMaxWidth().clickable { open = if (open == key) null else key }.padding(vertical = Space.md)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -165,17 +284,20 @@ private fun DayByDay(days: List<JSONObject>, water: Boolean) {
                         d.d("metered")?.let { KeyValue("Meter shows", (if (d.b("metered_estimated")) "about " else "") + Fmt.litres(it)) }
                     }
                     KeyValue("Money received", Fmt.kes(d.d("money_in")))
+                    paidLine(d).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary) }
                     KeyValue("Expenses", Fmt.kes(d.d("expenses")))
+                    d.arr("stock").filter { it.s("kind") != "water" }.forEach { RowDivider(0.dp); StockRow(it) }
                 }
             }
             RowDivider(0.dp)
         }
+        if (days.size > 7) TextButton(onClick = { all = !all }) { Text(if (all) "Show the last 7 days" else "Show all ${days.size} days") }
     }
 }
 
 @Composable
-private fun Restocks(rows: List<JSONObject>) = AppCard {
-    SectionHeader("Restocks", subtitle = if (rows.isEmpty()) "None recorded this week" else null)
+private fun Restocks(rows: List<JSONObject>, none: String) = AppCard {
+    SectionHeader("Restocks", subtitle = if (rows.isEmpty()) none else null)
     LongList(rows) { r ->
         Line(r.s("item"), listOf("${Fmt.day(r.s("day"))} ${r.s("time")}", r.s("supplier")).filter { it.isNotBlank() }.joinToString(" · "),
             qty(r.d("qty"), r.s("unit")), r.d("cost")?.let { Fmt.kes(it) } ?: if (r.b("in_expenses")) "in expenses" else "no price")
@@ -185,7 +307,7 @@ private fun Restocks(rows: List<JSONObject>) = AppCard {
 @Composable
 private fun MeterProgress(m: JSONObject, water: JSONObject?, days: List<JSONObject>) = AppCard {
     SectionHeader("Meter", subtitle = "Read on ${m.i("days_read")} of ${m.i("days")} days")
-    Row(Modifier.fillMaxWidth().padding(vertical = Space.sm), horizontalArrangement = Arrangement.SpaceBetween) {
+    if (days.size in 2..7) Row(Modifier.fillMaxWidth().padding(vertical = Space.sm), horizontalArrangement = Arrangement.SpaceBetween) {
         days.forEach { d ->
             val read = d.i("readings") > 0
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -210,16 +332,6 @@ private fun MeterProgress(m: JSONObject, water: JSONObject?, days: List<JSONObje
 }
 
 @Composable
-private fun Packed(packed: List<JSONObject>, bundles: List<JSONObject>) = AppCard {
-    SectionHeader("Packed and bundles")
-    packed.forEach { p ->
-        Line(p.s("name"), "Packed ${Fmt.num((p.d("packed_here") ?: 0.0) + (p.d("restocked_ready") ?: 0.0))} · ${Fmt.num(p.d("closing"))} left",
-            "${Fmt.num(p.d("sold"))} sold", null)
-    }
-    bundles.forEach { b -> Line(b.s("name"), "Bundle", "${Fmt.num(b.d("qty"))} sold", Fmt.kes(b.d("money"))) }
-}
-
-@Composable
 private fun Filters(f: JSONObject) = AppCard {
     val changes = f.arr("changes")
     SectionHeader("Filter changes", subtitle = listOfNotNull("${changes.size} recorded",
@@ -230,11 +342,11 @@ private fun Filters(f: JSONObject) = AppCard {
 }
 
 @Composable
-private fun Expenses(e: JSONObject?, money: JSONObject?) {
+private fun Expenses(e: JSONObject?, money: JSONObject?, none: String) {
     val total = e.d("total") ?: 0.0
     var rows by rememberSaveable { mutableStateOf(false) }
     AppCard {
-        SectionHeader("Expenses", subtitle = if (total == 0.0) "None recorded this week" else Fmt.kes(total),
+        SectionHeader("Expenses", subtitle = if (total == 0.0) none else Fmt.kes(total),
             action = if (total == 0.0) null else if (rows) "By type" else "One by one", onAction = { rows = !rows })
         if (rows) LongList(e.arr("rows")) { r ->
             Line(r.s("description").ifBlank { r.s("category") }, listOf(Fmt.day(r.s("day")), r.s("category"), r.s("payee")).filter { it.isNotBlank() }.distinct().joinToString(" · "),
@@ -249,22 +361,13 @@ private fun Expenses(e: JSONObject?, money: JSONObject?) {
 }
 
 @Composable
-private fun Products(rows: List<JSONObject>) = AppCard {
-    SectionHeader("Products sold")
-    LongList(rows) { p -> Line(p.s("name"), p.s("family"), Fmt.kes(p.d("money")), "${Fmt.num(p.d("qty"))} sold") }
+private fun Products(rows: List<JSONObject>, bundles: List<JSONObject>) = AppCard {
+    SectionHeader("Sold most")
+    LongList(rows) { p -> Line(p.s("name"), paidLine(p).ifBlank { p.s("family") }, Fmt.kes(p.d("money")), "${Fmt.num(p.d("qty"))} sold") }
+    bundles.forEach { b -> Line(b.s("name"), "Bundle", Fmt.kes(b.d("money")), "${Fmt.num(b.d("qty"))} sold") }
 }
 
-@Composable
-private fun OtherStock(rows: List<JSONObject>) = AppCard {
-    SectionHeader("Other stock", subtitle = "Start of the week to the end")
-    LongList(rows) { s ->
-        val parts = listOf("restocked" to "in", "sold" to "sold", "into_packs" to "used in packs", "thrown" to "thrown")
-            .mapNotNull { (k, l) -> s.d(k)?.takeIf { it != 0.0 }?.let { "${num(it)} $l" } }
-        Line(s.s("name"), parts.joinToString(" · ").ifBlank { "No movement" }, "${num(s.d("opening"))} → ${num(s.d("closing"))}", s.s("unit"))
-    }
-}
-
-/** The same week as a file. */
+/** The same report as a file. */
 @Composable
 private fun WeekFiles(ctx: ModuleContext, from: String, to: String) {
     val context = LocalContext.current
