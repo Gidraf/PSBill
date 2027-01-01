@@ -1,0 +1,76 @@
+{
+ "id": "cmycx83mc001omc53e3kf2by2",
+ "box_id": "cmycx83ff000hmc53uj2wp57r",
+ "place": "Kilimani Wines & Spirits",
+ "phone": "254700000111",
+ "customer_id": "cmycx83mb001mmc53nnvs61kx",
+ "out_at": "2026-12-27T11:40:08.916600+00:00",
+ "returned_at": null,
+ "rent": 300.0,
+ "rent_every": "WEEK",
+ "rent_due": {
+  "periods": 1,
+  "total": 300.0,
+  "charged": 300.0,
+  "due": 0.0
+ },
+ "totals": {
+  "bags": 15,
+  "kg": 15.0,
+  "amount": 1200.0,
+  "mpesa": 900.0,
+  "bank": 0.0,
+  "cash": 0.0,
+  "unlinked": 300.0
+ },
+ "last_drop": {
+  "id": "cmycx83uj002tmc53no6pw4j0",
+  "placement_id": "cmycx83mc001omc53e3kf2by2",
+  "order_id": "cmycx83uj002smc53wrqufq5r",
+  "at": "2026-12-29T11:40:09.211990+00:00",
+  "bags": 5,
+  "kg": 5.0,
+  "rent": 0.0,
+  "bags_left": 2,
+  "amount": 300.0,
+  "mpesa": 0.0,
+  "bank": 0.0,
+  "cash": 0.0,
+  "unlinked": 300.0,
+  "mpesa_code": null
+ },
+ "drops": [
+  {
+   "id": "cmycx83uj002tmc53no6pw4j0",
+   "placement_id": "cmycx83mc001omc53e3kf2by2",
+   "order_id": "cmycx83uj002smc53wrqufq5r",
+   "at": "2026-12-29T11:40:09.211990+00:00",
+   "bags": 5,
+   "kg": 5.0,
+   "rent": 0.0,
+   "bags_left": 2,
+   "amount": 300.0,
+   "mpesa": 0.0,
+   "bank": 0.0,
+   "cash": 0.0,
+   "unlinked": 300.0,
+   "mpesa_code": null
+  },
+  {
+   "id": "cmycx83mn001tmc53sf8btbi7",
+   "placement_id": "cmycx83mc001omc53e3kf2by2",
+   "order_id": "cmycx83mn001smc53ruvrtdjz",
+   "at": "2026-12-27T11:40:08.927526+00:00",
+   "bags": 10,
+   "kg": 10.0,
+   "rent": 300.0,
+   "bags_left": null,
+   "amount": 900.0,
+   "mpesa": 900.0,
+   "bank": 0.0,
+   "cash": 0.0,
+   "unlinked": 0.0,
+   "mpesa_code": "TAB7ICE001"
+  }
+ ]
+}

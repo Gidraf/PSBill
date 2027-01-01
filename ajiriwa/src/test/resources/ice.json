@@ -1,0 +1,167 @@
+{
+ "set_up": true,
+ "price": 60.0,
+ "bag_kg": 1.0,
+ "water": {
+  "item_id": "w",
+  "name": "Water",
+  "litres": 2510.0
+ },
+ "freezer": {
+  "loose_kg": 26.5,
+  "bags": 20,
+  "total_kg": 46.5
+ },
+ "packing_bags": 10,
+ "freezing": [
+  {
+   "id": "cmycx84ae004pmc53nqf6z0oy",
+   "litres": 25.0,
+   "kg": null,
+   "status": "FREEZING",
+   "note": null,
+   "started_at": "2027-01-01T11:40:09.782178+00:00",
+   "done_at": null,
+   "lost": null
+  }
+ ],
+ "ready": [
+  {
+   "id": "cmycx83vq002zmc53v9zx94d8",
+   "litres": 30.0,
+   "kg": 28.5,
+   "status": "READY",
+   "note": null,
+   "started_at": "2026-12-30T11:40:09.254273+00:00",
+   "done_at": "2026-12-31T11:40:09.460985+00:00",
+   "lost": 1.5
+  },
+  {
+   "id": "cmycx83fz000omc53wlb8fnh3",
+   "litres": 40.0,
+   "kg": 38.0,
+   "status": "READY",
+   "note": null,
+   "started_at": "2026-12-26T11:40:08.687624+00:00",
+   "done_at": "2026-12-26T11:40:08.694183+00:00",
+   "lost": 2.0
+  }
+ ],
+ "boxes": [
+  {
+   "id": "cmycx83ff000hmc53uj2wp57r",
+   "name": "Box 1",
+   "litres": 10.0,
+   "bags_fit": 10,
+   "rent": 300.0,
+   "rent_every": "WEEK",
+   "status": "ACTIVE",
+   "note": null,
+   "at": {
+    "id": "cmycx83mc001omc53e3kf2by2",
+    "box_id": "cmycx83ff000hmc53uj2wp57r",
+    "place": "Kilimani Wines & Spirits",
+    "phone": "254700000111",
+    "customer_id": "cmycx83mb001mmc53nnvs61kx",
+    "out_at": "2026-12-27T11:40:08.916600+00:00",
+    "returned_at": null,
+    "rent": 300.0,
+    "rent_every": "WEEK",
+    "rent_due": {
+     "periods": 1,
+     "total": 300.0,
+     "charged": 300.0,
+     "due": 0.0
+    },
+    "totals": {
+     "bags": 15,
+     "kg": 15.0,
+     "amount": 1200.0,
+     "mpesa": 900.0,
+     "bank": 0.0,
+     "cash": 0.0,
+     "unlinked": 300.0
+    },
+    "last_drop": {
+     "id": "cmycx83uj002tmc53no6pw4j0",
+     "placement_id": "cmycx83mc001omc53e3kf2by2",
+     "order_id": "cmycx83uj002smc53wrqufq5r",
+     "at": "2026-12-29T11:40:09.211990+00:00",
+     "bags": 5,
+     "kg": 5.0,
+     "rent": 0.0,
+     "bags_left": 2,
+     "amount": 300.0,
+     "mpesa": 0.0,
+     "bank": 0.0,
+     "cash": 0.0,
+     "unlinked": 300.0,
+     "mpesa_code": null
+    }
+   }
+  },
+  {
+   "id": "cmycx83fh000imc53qi0axmyj",
+   "name": "Box 2",
+   "litres": 4.5,
+   "bags_fit": 5,
+   "rent": 150.0,
+   "rent_every": "WEEK",
+   "status": "ACTIVE",
+   "note": null,
+   "at": {
+    "id": "cmycx83mf001rmc53aktuz10o",
+    "box_id": "cmycx83fh000imc53qi0axmyj",
+    "place": "Corner Bar",
+    "phone": "254700000222",
+    "customer_id": "cmycx83mf001pmc53gdtahj70",
+    "out_at": "2026-12-27T11:40:08.919733+00:00",
+    "returned_at": null,
+    "rent": 150.0,
+    "rent_every": "WEEK",
+    "rent_due": {
+     "periods": 1,
+     "total": 150.0,
+     "charged": 0.0,
+     "due": 150.0
+    },
+    "totals": {
+     "bags": 5,
+     "kg": 5.0,
+     "amount": 300.0,
+     "mpesa": 0.0,
+     "bank": 0.0,
+     "cash": 0.0,
+     "unlinked": 300.0
+    },
+    "last_drop": {
+     "id": "cmycx84a9004nmc530l834wwr",
+     "placement_id": "cmycx83mf001rmc53aktuz10o",
+     "order_id": "cmycx84a9004mmc53wpxtywvu",
+     "at": "2027-01-01T11:40:09.777217+00:00",
+     "bags": 5,
+     "kg": 5.0,
+     "rent": 0.0,
+     "bags_left": null,
+     "amount": 300.0,
+     "mpesa": 0.0,
+     "bank": 0.0,
+     "cash": 0.0,
+     "unlinked": 300.0,
+     "mpesa_code": null
+    }
+   }
+  },
+  {
+   "id": "cmycx83fi000jmc536xu3o5ga",
+   "name": "Box 3",
+   "litres": 10.0,
+   "bags_fit": 10,
+   "rent": 300.0,
+   "rent_every": "WEEK",
+   "status": "ACTIVE",
+   "note": null,
+   "at": null
+  }
+ ]
+}

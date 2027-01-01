@@ -1296,6 +1296,7 @@ class MainActivity : ComponentActivity() {
                         "today" -> com.example.psbill.ui.screens.TodayScreen(moduleCtx)
                         "board" -> com.example.psbill.ui.screens.BoardScreen(moduleCtx)
                         "equipment" -> com.example.psbill.ui.screens.EquipmentScreen(moduleCtx)
+                        "ice" -> com.example.psbill.ui.screens.IceScreen(moduleCtx)
                         "inbox" -> com.example.psbill.ui.screens.InboxScreen(moduleCtx)
                         "usage" -> com.example.psbill.ui.screens.UsageScreen(moduleCtx)
                         "reports" -> com.example.psbill.ui.screens.ReportsScreen(moduleCtx)
