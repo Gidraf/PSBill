@@ -163,7 +163,7 @@ fun CustomersScreen(server: String, headers: () -> Headers, partnerId: String, m
 
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SectionTitle("Customers", "Real names, houses and locations. SMS greet by first name.") }
+            Box(Modifier.weight(1f)) { SectionTitle("Customers", if (com.example.psbill.core.AppFeatures.now.sms) "Real names, houses and locations. SMS greet by first name." else "Real names, houses and places.") }
             IconButton(onClick = { reloadKey++ }) { Icon(Icons.Filled.Refresh, "Reload", tint = AjiriwaColors.Primary) }
         }
         Spacer(Modifier.height(8.dp))
@@ -365,7 +365,7 @@ private fun CustomerEditor(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(color = AjiriwaColors.SurfaceAlt, shape = RoundedCornerShape(10.dp)) {
+            if (com.example.psbill.core.AppFeatures.now.sms) Surface(color = AjiriwaColors.SurfaceAlt, shape = RoundedCornerShape(10.dp)) {
                 Text(
                     "SMS will greet them as \"${smsPreview(fields["first_name"].orEmpty())}\". The contact name is never sent to the customer.",
                     color = AjiriwaColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(10.dp),

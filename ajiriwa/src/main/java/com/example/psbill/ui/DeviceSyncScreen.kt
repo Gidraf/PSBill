@@ -360,7 +360,7 @@ private fun ThisPhone(ctx: ModuleContext) {
         if (!com.example.psbill.core.AppVariant.isOwner && off.isNotEmpty()) item {
             Panel {
                 Text(if (use.basic) "Basic app" else "Switched off for this business", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
-                Text("This app does not use ${off.joinToString(", ")}. Add orders, payments and customers by hand. The owner can change " +
+                Text("Not used on this phone: ${off.joinToString("; ")}. Add orders, payments and customers by hand. The owner can change " +
                     "this in Settings > Your phone app.", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
             }
         }
