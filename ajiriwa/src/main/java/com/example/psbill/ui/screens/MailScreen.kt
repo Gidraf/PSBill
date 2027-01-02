@@ -100,7 +100,7 @@ private fun OpenMailbox(api: MailApi, me: JSONObject, onOpen: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         AppCard {
             Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                SectionHeader("Open your mailbox", subtitle = if (types) "Type your own address and its password." else "${me.s("address")} uses the same password as your login.")
+                SectionHeader("Open your mailbox", subtitle = if (types) "Type your own address and its password, only this once." else "${me.s("address")} uses the same password as your login.")
                 if (types) OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Your address") }, singleLine = true,
                     placeholder = { Text("you@${me.strings("domains").firstOrNull() ?: ""}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                 OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Mailbox password") }, singleLine = true,
@@ -108,7 +108,7 @@ private fun OpenMailbox(api: MailApi, me: JSONObject, onOpen: () -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go() }))
                 error?.let { Banner("Could not open it", it, Tone.Bad) }
                 PrimaryButton("Open", go, enabled = password.isNotBlank(), busy = busy)
-                Text("It stays open on this phone until you close the mailbox, sign out, or do not use it for 7 days.",
+                Text("After that it opens by itself when you sign in, until you close the mailbox.",
                     style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
             }
         }
