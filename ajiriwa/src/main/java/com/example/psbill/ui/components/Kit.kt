@@ -113,6 +113,9 @@ object Fmt {
     fun agoMillis(ms: Long): String = ago(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(java.util.Date(ms)))
     fun today(): String = out("yyyy-MM-dd", java.util.Date())
+    /** The Nairobi day of a server time ("2026-12-31T22:30:00" UTC -> "2027-01-01"); null when it is not a time. */
+    fun dayIso(iso: String?): String? = parse(iso)?.let { out("yyyy-MM-dd", it) }
+    fun millis(iso: String?): Long? = parse(iso)?.time
     fun shiftDay(iso: String, days: Int): String {
         val d = parse(iso) ?: return iso
         return out("yyyy-MM-dd", java.util.Date(d.time + days * 86_400_000L))

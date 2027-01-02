@@ -305,6 +305,7 @@ class MainActivity : ComponentActivity() {
         i?.getStringExtra("sms_thread")?.takeIf { it.isNotBlank() }?.let { com.example.psbill.core.OpenRequests.smsThread.value = it to "" }
         i?.getStringExtra("order_id")?.takeIf { it.isNotBlank() }?.let { com.example.psbill.core.OpenRequests.order.value = it }
         i?.getStringExtra("wa_chat")?.takeIf { it.isNotBlank() }?.let { com.example.psbill.core.OpenRequests.waChat.value = it }
+        if (i?.getBooleanExtra("to_finish", false) == true) com.example.psbill.core.OpenRequests.toFinish.value = true
         if (i?.getBooleanExtra("open_meter", false) == true) com.example.psbill.core.OpenRequests.meter.value = true
     }
 
@@ -1295,6 +1296,7 @@ class MainActivity : ComponentActivity() {
                         "today" -> com.example.psbill.ui.screens.TodayScreen(moduleCtx)
                         "board" -> com.example.psbill.ui.screens.BoardScreen(moduleCtx)
                         "equipment" -> com.example.psbill.ui.screens.EquipmentScreen(moduleCtx)
+                        "ice" -> com.example.psbill.ui.screens.IceScreen(moduleCtx)
                         "inbox" -> com.example.psbill.ui.screens.InboxScreen(moduleCtx)
                         "usage" -> com.example.psbill.ui.screens.UsageScreen(moduleCtx)
                         "reports" -> com.example.psbill.ui.screens.ReportsScreen(moduleCtx)

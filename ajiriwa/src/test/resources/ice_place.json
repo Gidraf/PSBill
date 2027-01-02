@@ -1,0 +1,81 @@
+{
+ "id": "cmyelptiq004mdw53zgx9noju",
+ "box_id": "cmyelpsou000hdw53rmmm7xja",
+ "place": "Kilimani Wines & Spirits",
+ "phone": "254700000111",
+ "customer_id": "cmyelpszt0021dw53jn16rj04",
+ "out_at": "2027-01-02T15:53:32.594359+00:00",
+ "returned_at": null,
+ "rent": 50.0,
+ "rent_every": "DAY",
+ "return_hours": 24,
+ "due_back_at": "2027-01-03T15:53:32.602138+00:00",
+ "late": false,
+ "in_box": 10,
+ "rent_due": {
+  "periods": 1,
+  "total": 50.0,
+  "charged": 50.0,
+  "due": 0.0
+ },
+ "totals": {
+  "bags": 14,
+  "kg": 14.0,
+  "amount": 890.0,
+  "mpesa": 0.0,
+  "bank": 0.0,
+  "cash": 0.0,
+  "unlinked": 890.0,
+  "litres": 14.0
+ },
+ "last_drop": {
+  "id": "cmyelptiy004rdw53kt73vdd5",
+  "placement_id": "cmyelptiq004mdw53zgx9noju",
+  "order_id": "cmyelptiy004qdw53yn9wi1mh",
+  "at": "2027-01-02T15:53:32.602315+00:00",
+  "bags": 4,
+  "kg": 4.0,
+  "rent": 0.0,
+  "bags_left": 6,
+  "amount": 240.0,
+  "mpesa": 0.0,
+  "bank": 0.0,
+  "cash": 0.0,
+  "unlinked": 240.0,
+  "mpesa_code": null
+ },
+ "drops": [
+  {
+   "id": "cmyelptiy004rdw53kt73vdd5",
+   "placement_id": "cmyelptiq004mdw53zgx9noju",
+   "order_id": "cmyelptiy004qdw53yn9wi1mh",
+   "at": "2027-01-02T15:53:32.602315+00:00",
+   "bags": 4,
+   "kg": 4.0,
+   "rent": 0.0,
+   "bags_left": 6,
+   "amount": 240.0,
+   "mpesa": 0.0,
+   "bank": 0.0,
+   "cash": 0.0,
+   "unlinked": 240.0,
+   "mpesa_code": null
+  },
+  {
+   "id": "cmyelptis004odw53795a2vbv",
+   "placement_id": "cmyelptiq004mdw53zgx9noju",
+   "order_id": "cmyelptis004ndw53pri50fl5",
+   "at": "2027-01-02T15:53:32.596239+00:00",
+   "bags": 10,
+   "kg": 10.0,
+   "rent": 50.0,
+   "bags_left": null,
+   "amount": 650.0,
+   "mpesa": 0.0,
+   "bank": 0.0,
+   "cash": 0.0,
+   "unlinked": 650.0,
+   "mpesa_code": null
+  }
+ ]
+}

@@ -24,7 +24,7 @@ object StaffAlertNotifier {
     fun screenFor(kind: String?): String = when (kind) {
         "SMS_UNSENT" -> "sms"
         "EQUIPMENT_SERVICE" -> "equipment"
-        "VALUE_PLAN_DELIVER", "BAD_FEEDBACK" -> "orders"
+        "VALUE_PLAN_DELIVER", "BAD_FEEDBACK", "OPEN_WATER_ORDERS" -> "orders"
         "VALUE_APPROVE", "VALUE_REPLY", "VALUE_REWARD", "VALUE_PLAN_SIGNED", "SAVE_CONTACTS" -> "customers"
         "WATER_FILTER_DUE", "WATER_BALANCE", "DAILY_METER", "METER_READING_NEEDED" -> "stock"
         else -> if (kind?.startsWith("WA_") == true) "inbox" else "stock"
@@ -57,6 +57,7 @@ object StaffAlertNotifier {
             val open: Intent? = Intent().setClassName(context.packageName, "com.example.psbill.MainActivity")
                 .putExtra(EXTRA_OPEN, screenFor(a.optString("kind")))
                 .putExtra("open_meter", a.optString("kind") in setOf("DAILY_METER", "METER_READING", "METER_READING_NEEDED"))
+                .putExtra("to_finish", a.optString("kind") == "OPEN_WATER_ORDERS")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pi = open?.let {
                 PendingIntent.getActivity(context, id.hashCode(), it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

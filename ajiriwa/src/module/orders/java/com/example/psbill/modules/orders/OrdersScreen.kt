@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.psbill.core.DeviceAgent
 import com.example.psbill.ui.components.EmptyState
+import com.example.psbill.ui.components.Fmt
 import com.example.psbill.ui.components.GlassCard
 import com.example.psbill.ui.components.PillChip
 import com.example.psbill.ui.components.SectionTitle
@@ -83,7 +84,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     val perPage = 20
     var statusFilter by remember { mutableStateOf("") } // "" = ALL
     var search by remember { mutableStateOf("") }
-    var quickDateRange by remember { mutableStateOf("") } // "", today, week, month (wide screens)
+    var datePreset by remember { mutableStateOf("") } // "" = any day, today, yesterday, week, month, custom
     var startDate by remember { mutableStateOf<String?>(null) } // yyyy-MM-dd
     var endDate by remember { mutableStateOf<String?>(null) }   // yyyy-MM-dd
     var showStartDatePicker by remember { mutableStateOf(false) }
@@ -97,55 +98,46 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         agent.alerts.sortedBy(::alertSeverityRank)
     }
 
+    var loadedAt by remember { mutableStateOf<Long?>(null) }   // when the shown list came from the server
+    var shownKey by remember { mutableStateOf("") }             // the view (filter + page) the shown list belongs to
+    var asked by remember { mutableIntStateOf(0) }              // number of the newest request; older answers are dropped
+
     // ── Load Orders ───────────────────────────────────────────────────────────
     var selectedOrder by remember { mutableStateOf<JSONObject?>(null) }    // detail sheet
     var manageOrder by remember { mutableStateOf<JSONObject?>(null) }
     var manageTab by remember { mutableIntStateOf(0) }
     // reopen = an order id: once the list is back, its actions sheet opens again with the fresh order (owner 2026-12-13)
-    fun load(pg: Int = page, status: String = statusFilter, reopen: String? = null) {
-        loading = true; error = null
-        val url = buildString {
-            append("$base/api/v1/shop/orders?page=$pg&per_page=$perPage&tz=Africa/Nairobi")
-            if (status.isNotBlank()) append("&status=$status")
-            val start = startDate ?: dateRangeStart(quickDateRange)
-            if (!start.isNullOrBlank()) append("&start_date=$start")
-            endDate?.takeIf { it.isNotBlank() }?.let { append("&end_date=$it") }
-            val q = search.trim()
-            if (q.length >= 6 && q.none { it.isWhitespace() } && q.any { it.isDigit() } && q.any { it.isLetter() }) append("&order_id=${java.net.URLEncoder.encode(q, "UTF-8")}")
-            else if (q.isNotBlank()) append("&name=${java.net.URLEncoder.encode(q, "UTF-8")}")
-        }
+    fun load(pg: Int = page, reopen: String? = null) {
+        // "today" is worked out on every load, so an app left open past midnight moves to the new day
+        val days = if (datePreset == "custom") Days(startDate, endDate) else presetDays(datePreset)
+        val path = ordersPath(pg, perPage, statusFilter, days, search)
         // owner 2026-12-13 (orders slow to load): the last list for this view shows at once, the server answer replaces it
-        val cacheKey = "orders|$partnerId|${com.example.psbill.core.Branches.current}|$url"
+        val cacheKey = "orders|$partnerId|${com.example.psbill.core.Branches.current}|$path"
         val appCtx = context.applicationContext
-        if (orders.isEmpty()) com.example.psbill.core.ApiCache.read(appCtx, cacheKey)?.first?.let { root ->
-            val arr = root.optJSONArray("orders") ?: JSONArray()
-            orders = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
-            total = root.optInt("total", 0)
+        val mine = ++asked
+        loading = true
+        if (cacheKey != shownKey) {   // another filter: never leave the previous filter's orders under it
+            val had = com.example.psbill.core.ApiCache.read(appCtx, cacheKey)
+            orders = had?.first?.let(::ordersOf) ?: emptyList()
+            total = had?.first?.optInt("total", 0) ?: 0
+            loadedAt = had?.second
+            shownKey = cacheKey; error = null
         }
-        client.newCall(Request.Builder().url(url).headers(headers()).build()).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                android.os.Handler(android.os.Looper.getMainLooper()).post { loading = false; error = e.message }
+        orderCall(base, headers(), path, "GET", null) { ok, body, code ->
+            if (mine != asked) return@orderCall   // a slower answer to an older filter
+            loading = false
+            val root = if (ok) runCatching { JSONObject(body) }.getOrNull() else null
+            if (root == null) {   // the orders stay on the screen; the line above them says they are not fresh
+                error = if (ok) "The server's answer could not be read" else netProblem(orderErrorText(body, code), code)
+                return@orderCall
             }
-            override fun onResponse(call: Call, response: Response) {
-                val body = response.body?.string() ?: ""
-                val okBody = response.isSuccessful
-                response.close()
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    loading = false
-                    runCatching {
-                        val root = JSONObject(body)
-                        if (okBody) com.example.psbill.core.ApiCache.write(appCtx, cacheKey, body, root)
-                        val arr = root.optJSONArray("orders") ?: JSONArray()
-                        total = root.optInt("total", 0)
-                        val list = mutableListOf<JSONObject>()
-                        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(it) }
-                        orders = list
-                        if (reopen != null) list.firstOrNull { it.optString("id") == reopen }
-                            ?.let { selectedOrder = it } ?: run { manageTab = 0; manageOrder = JSONObject().put("id", reopen) }
-                    }.onFailure { error = "Parse error: ${it.message}" }
-                }
-            }
-        })
+            com.example.psbill.core.ApiCache.write(appCtx, cacheKey, body, root)
+            val list = ordersOf(root)
+            orders = list; total = root.optInt("total", 0); error = null; loadedAt = System.currentTimeMillis()
+            selectedOrder?.let { open -> list.firstOrNull { it.optString("id") == open.optString("id") }?.let { selectedOrder = it } }
+            if (reopen != null) list.firstOrNull { it.optString("id") == reopen }
+                ?.let { selectedOrder = it } ?: run { manageTab = 0; manageOrder = JSONObject().put("id", reopen) }
+        }
     }
 
     var stkOrder by remember { mutableStateOf<JSONObject?>(null) }
@@ -207,14 +199,18 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         })
     }
 
+    // an order asked for from outside (notification, Today)
+    val wanted by com.example.psbill.core.OpenRequests.order.collectAsState()
+    LaunchedEffect(wanted) {
+        wanted?.let { manageTab = 0; manageOrder = JSONObject().put("id", it); com.example.psbill.core.OpenRequests.order.value = null }
+    }
+
     if (showCreateOrderScreen) {
         CreateOrderScreen(
-            server = server,
-            headers = headers,
-            onOrderCreated = {
-                showCreateOrderScreen = false
-                load()
-            },
+            base = base, headers = headers, partnerId = partnerId,
+            onOrderCreated = { showCreateOrderScreen = false; datePreset = ""; statusFilter = ""; search = ""; page = 1; load(1) },
+            onOpenOrder = { id -> showCreateOrderScreen = false; manageTab = 0; manageOrder = JSONObject().put("id", id) },
+            onCashSale = { showCreateOrderScreen = false; showCashSale = true },
             onBack = { showCreateOrderScreen = false }
         )
         return
@@ -222,15 +218,16 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
 
     val statusOptions = listOf(
         "" to "All",
+        OPEN_STATUSES to "Open",
         "PENDING" to "Pending",
         "PROCESSING" to "Processing",
         "ON_MY_WAY" to "On my way",
         "PAID" to "Paid (walk-in)",
         "DELIVERED" to "Delivered",
-        "CANCELLED" to "Canceled",
+        "CANCELLED" to "Cancelled",
     )
 
-    LaunchedEffect(page, statusFilter, quickDateRange, startDate, endDate) { load() }
+    LaunchedEffect(page, statusFilter, datePreset, startDate, endDate) { load() }
     // typing a search reloads after a pause; not on the first draw (the line above already loads: it loaded twice)
     var searched by remember { mutableStateOf(search) }
     LaunchedEffect(search) {
@@ -242,7 +239,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     }
 
     // Auto-poll every 20 seconds (same as web)
-    LaunchedEffect(page, statusFilter) {
+    LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(20_000)
             load()
@@ -304,7 +301,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         client.newCall(req).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    Toast.makeText(context, "No connection: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "No internet connection. The order was not changed; try again.", Toast.LENGTH_LONG).show()
                 }
             }
             override fun onResponse(call: Call, response: Response) {
@@ -318,10 +315,16 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         productsAsk = Triple(orderId, runCatching { JSONObject(text) }.getOrNull()) {
                             updateStatus(orderId, status, paymentMethod, mpesaCode, mpesaDetails, link)
                         }
-                    } else if (!ok) Toast.makeText(context, orderErrorText(text, code), Toast.LENGTH_LONG).show()
+                    } else if (!ok) {   // the order stays open so it can be tried again
+                        Toast.makeText(context, netProblem(orderErrorText(text, code), code), Toast.LENGTH_LONG).show()
+                        load()
+                        return@post
+                    } else {
+                        if (status == "DELIVERED") stopTracking(context)
+                        Toast.makeText(context, if (status == "DELIVERED") "Delivered" else "Order updated", Toast.LENGTH_SHORT).show()
+                    }
                     selectedOrder = null
-                    load()
-                    after?.invoke()
+                    if (ok && after != null) after() else load()
                 }
             }
         })
@@ -388,9 +391,12 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                 }
             }
             override fun onResponse(call: Call, response: Response) {
+                val text = response.body?.string().orEmpty()
+                val ok = response.isSuccessful
+                val code = response.code
                 response.close()
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    Toast.makeText(context, "📱 Receipt sent via SMS", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, if (ok) "Receipt sent by SMS" else "Receipt not sent: " + netProblem(orderErrorText(text, code), code), Toast.LENGTH_LONG).show()
                 }
             }
         })
@@ -438,267 +444,20 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         )
     }
 
-    // ── Order Detail Sheet ────────────────────────────────────────────────────
+    // ── Order Detail (OrderDetail.kt) ─────────────────────────────────────────
     selectedOrder?.let { order ->
-        val orderId = order.optString("id")
-        val customer = order.optString("whatsapp_name").ifBlank { order.optString("user_phone", "Customer") }
-        val customerPhone = order.optString("user_phone", "")
-        val amount = order.optString("amount").ifBlank { order.optString("total_amount", "0") }
-        val status = order.optString("status", "PENDING")
-        val notes = order.optString("notes", "").ifBlank { "No delivery notes" }
-        val locDetails = order.optJSONObject("location_details")
-        val lat = locDetails?.optDouble("lat", 0.0) ?: 0.0
-        val lng = locDetails?.optDouble("lng", 0.0) ?: 0.0
-        val locName = locDetails?.optString("name", "").ifNullOrBlank("No location saved")
-        val mapsUrl = locDetails?.optString("maps_url", "")
-
-        var paymentMethod by remember { mutableStateOf(order.optString("payment_method").ifBlank { "CASH" }) }
-        var mpesaCode by remember { mutableStateOf(order.optString("mpesa_receipt").ifBlank { order.optString("transactionId", "") }) }
-        var mpesaDetails by remember { mutableStateOf(order.optString("mpesa_details", "")) }
-
-        // This phone's own M-Pesa SMS (attendant build); the owner build (no SMS permission, personal phone)
-        // shows the M-Pesa messages the attendant phones uploaded to the server instead.
-        val mpesaOptions by androidx.compose.runtime.produceState(initialValue = emptyList<MpesaOption>(), amount, customerPhone) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
-                    fetchDeviceMpesaSms(context, amount, customerPhone)
-                else fetchServerMpesa(client, base, headers(), partnerId, amount, customerPhone)
-            }
-        }
-
-        val scrollState = rememberScrollState()
-
-        AlertDialog(
-            onDismissRequest = { selectedOrder = null },
-            containerColor = AjiriwaColors.Surface,
-            title = {
-                Text("Order #${orderId.takeLast(6).uppercase()}", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(scrollState),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Header row
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text(customer, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text("KSh $amount", color = AjiriwaColors.Primary, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                        }
-                        val statusColor = statusChipColor(status)
-                        PillChip(status.replaceFirstChar { it.uppercase() }, statusColor)
-                    }
-                    HorizontalDivider(color = AjiriwaColors.Surface.copy(alpha = 0.4f))
-
-                    // Notes
-                    Text("📝 $notes", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
-
-                    // Map Location Action Button
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(AjiriwaColors.Surface.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                            .padding(8.dp)
-                            .clickable {
-                                val uri = when {
-                                    !mapsUrl.isNullOrBlank() -> mapsUrl
-                                    lat != 0.0 && lng != 0.0 -> "geo:$lat,$lng?q=$lat,$lng($customer)"
-                                    else -> "https://maps.google.com/?q=$locName"
-                                }
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Filled.LocationOn, contentDescription = null, tint = AjiriwaColors.Primary, modifier = Modifier.size(18.dp))
-                            Text(locName, color = AjiriwaColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Text("📍 Open Map", color = AjiriwaColors.Primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    // this order's delivery on the map (only its own movement), like the web's order tracking
-                    var tracking by remember(orderId) { mutableStateOf(false) }
-                    TextButton(onClick = { tracking = !tracking }, contentPadding = PaddingValues(0.dp)) {
-                        Text(if (tracking) "Hide delivery tracking" else "🛵 Track this delivery", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (tracking) OrderTrackingMap(base, headers, orderId, height = 220)
-
-                    HorizontalDivider(color = AjiriwaColors.Surface.copy(alpha = 0.4f))
-
-                    // Payment Method Selector
-                    Text("Payment Method", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = paymentMethod == "CASH",
-                            onClick = { paymentMethod = "CASH" },
-                            label = { Text("💵 CASH", fontWeight = FontWeight.Bold) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = paymentMethod == "MPESA",
-                            onClick = { paymentMethod = "MPESA" },
-                            label = { Text("📱 M-PESA", fontWeight = FontWeight.Bold) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    // M-Pesa Code Input & Auto-suggested SMS List
-                    if (paymentMethod == "MPESA") {
-                        OutlinedTextField(
-                            value = mpesaCode,
-                            onValueChange = { mpesaCode = it },
-                            label = { Text("M-Pesa Receipt Code (e.g. QHK89234X)", color = AjiriwaColors.TextSecondary, fontSize = 11.sp) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AjiriwaColors.Primary,
-                                focusedTextColor = AjiriwaColors.TextPrimary,
-                                unfocusedTextColor = AjiriwaColors.TextPrimary
-                            )
-                        )
-                        OutlinedTextField(
-                            value = mpesaDetails,
-                            onValueChange = { mpesaDetails = it },
-                            label = { Text("Full M-Pesa SMS Details (optional)", color = AjiriwaColors.TextSecondary, fontSize = 11.sp) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = false,
-                            maxLines = 4,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AjiriwaColors.Primary,
-                                focusedTextColor = AjiriwaColors.TextPrimary,
-                                unfocusedTextColor = AjiriwaColors.TextPrimary
-                            )
-                        )
-                        if (mpesaOptions.isNotEmpty()) {
-                            Text("Suggest Recent Device M-Pesa SMS:", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                mpesaOptions.take(3).forEach { opt ->
-                                    Surface(
-                                        color = if (opt.isMatch) AjiriwaColors.Success.copy(alpha = 0.4f) else AjiriwaColors.Surface,
-                                        shape = RoundedCornerShape(6.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                if (opt.txCode.isNotBlank()) mpesaCode = opt.txCode
-                                                mpesaDetails = opt.fullBody
-                                                Toast.makeText(context, "M-Pesa details pasted!", Toast.LENGTH_SHORT).show()
-                                            }
-                                            .padding(6.dp)
-                                    ) {
-                                        Column {
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(if (opt.txCode.isNotBlank()) opt.txCode else "M-Pesa SMS", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = AjiriwaColors.Primary)
-                                                if (opt.isMatch) Text("⭐ 90% Match", color = AjiriwaColors.Success, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                            }
-                                            Text(opt.fullBody.take(80) + "...", fontSize = 10.sp, color = AjiriwaColors.TextSecondary, maxLines = 2)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = AjiriwaColors.Surface.copy(alpha = 0.4f))
-
-                    // Delivery Tracking Controls
-                    Text("🛵 Delivery & Tracking Controls", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (omwShow(order, omwAt(order))) {
-                            // one SMS with the tracking link + this phone's GPS on (sendOnMyWay)
-                            OnMyWayButton(omwAt(order), orderId in omwBusy, onClick = { onMyWay(order) }, modifier = Modifier.weight(1f))
-                        }
-
-                        Button(
-                            onClick = {
-                                val intent = Intent(context, com.example.psbill.DeliveryTrackingService::class.java).apply {
-                                    action = com.example.psbill.DeliveryTrackingService.ACTION_STOP_DELIVERY
-                                }
-                                context.startService(intent)
-                                deliver(order, paymentMethod, mpesaCode, mpesaDetails)
-                                Toast.makeText(context, "✅ Delivery Session Completed", Toast.LENGTH_SHORT).show()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("✅ Mark Delivered", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                    }
-
-                    HorizontalDivider(color = AjiriwaColors.Surface.copy(alpha = 0.4f))
-
-                    // Order Actions
-                    Text("Order Actions", color = AjiriwaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    // products + paid, like the web order edit (owner 2026-12-13: Fortress Water could not add products)
-                    val noProducts = (order.optJSONArray("item")?.length() ?: 0) == 0
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                if (noProducts) { productsAsk = Triple(orderId, null) { load() }; selectedOrder = null }
-                                else { manageTab = 0; manageOrder = order; selectedOrder = null }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text(if (noProducts) "🧺 Add products" else "🧺 Edit products", fontSize = 11.sp) }
-                        OutlinedButton(
-                            onClick = { selectedOrder = null; manageTab = 1; manageOrder = order },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("💰 Mark as paid", fontSize = 11.sp) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { deliver(order, paymentMethod, mpesaCode, mpesaDetails) },
-                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("✅ Delivered", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                        Button(
-                            onClick = { updateStatus(orderId, "PROCESSING", paymentMethod, mpesaCode, mpesaDetails) },
-                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Primary),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("🚀 Processing", color = AjiriwaColors.OnPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                com.example.psbill.core.AndroidPrintHelper.printOrderReceipt(
-                                    context = context,
-                                    orderId = orderId,
-                                    customer = customer,
-                                    amount = amount,
-                                    status = status,
-                                    paymentMethod = paymentMethod,
-                                    mpesaCode = mpesaCode
-                                )
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Warning),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("🖨️ Print Receipt", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                        Button(
-                            onClick = { sendReceiptSms(orderId) },
-                            colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("📱 SMS Receipt", color = AjiriwaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                    }
-                    if (!hasRealCustomer(customerPhone)) {
-                        OutlinedButton(onClick = { linkOnly = order; selectedOrder = null }, modifier = Modifier.fillMaxWidth()) {
-                            Text("🔗 Link to a saved contact", fontSize = 11.sp)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { manageTab = 0; manageOrder = order; selectedOrder = null },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Edit · Pay · Reschedule", fontSize = 11.sp) }
-                        OutlinedButton(
-                            onClick = { stkOrder = order; selectedOrder = null },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("M-Pesa request", fontSize = 11.sp) }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { selectedOrder = null }) {
-                    Text("Close", color = AjiriwaColors.TextSecondary)
-                }
-            }
-        )
+        val id = order.optString("id")
+        OrderDetailDialog(base, headers, partnerId, order, omwAt(order), id in omwBusy, OrderActions(
+            close = { selectedOrder = null },
+            onMyWay = { onMyWay(order) },
+            deliver = { m, c, d -> deliver(order, m, c, d) },
+            processing = { m, c, d -> updateStatus(id, "PROCESSING", m, c, d) },
+            addProducts = { productsAsk = Triple(id, null) { load() }; selectedOrder = null },
+            manage = { tab -> manageTab = tab; manageOrder = order; selectedOrder = null },
+            smsReceipt = { sendReceiptSms(id) },
+            link = { linkOnly = order; selectedOrder = null },
+            requestMpesa = { stkOrder = order; selectedOrder = null },
+        ))
     }
 
     if (showCashSale) CashSaleDialog(base, headers, onClose = { showCashSale = false }, onDone = { showCashSale = false; load() })
@@ -721,40 +480,14 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         OrderManageDialog(base, headers, o, onClose = { manageOrder = null }, onChanged = { load() }, startTab = manageTab)
     }
 
-    if (showStartDatePicker) {
-        val startPicker = rememberDatePickerState(
-            initialSelectedDateMillis = parseIsoDate(startDate) ?: System.currentTimeMillis()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showStartDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    startDate = startPicker.selectedDateMillis?.let(::isoDate)
-                    quickDateRange = ""
-                    page = 1
-                    showStartDatePicker = false
-                }) { Text("Set start") }
-            },
-            dismissButton = { TextButton(onClick = { showStartDatePicker = false }) { Text("Cancel") } }
-        ) { DatePicker(state = startPicker) }
+    // one day is picked first (From = To); To then makes it a longer period
+    if (showStartDatePicker) DayPicker(startDate, "Show this day", onClose = { showStartDatePicker = false }) { d ->
+        if (datePreset != "custom" || endDate == startDate || (endDate ?: d) < d) endDate = d
+        startDate = d; datePreset = "custom"; page = 1
     }
-
-    if (showEndDatePicker) {
-        val endPicker = rememberDatePickerState(
-            initialSelectedDateMillis = parseIsoDate(endDate) ?: System.currentTimeMillis()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showEndDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    endDate = endPicker.selectedDateMillis?.let(::isoDate)
-                    quickDateRange = ""
-                    page = 1
-                    showEndDatePicker = false
-                }) { Text("Set end") }
-            },
-            dismissButton = { TextButton(onClick = { showEndDatePicker = false }) { Text("Cancel") } }
-        ) { DatePicker(state = endPicker) }
+    if (showEndDatePicker) DayPicker(endDate, "Up to this day", onClose = { showEndDatePicker = false }) { d ->
+        if ((startDate ?: d) > d) startDate = d
+        endDate = d; datePreset = "custom"; page = 1
     }
 
     if (notificationsOpen) {
@@ -846,7 +579,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Orders", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("$total total • dispatch, payment & delivery", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
+                    Text(if (total == 1) "1 order" else "$total orders", color = AjiriwaColors.TextSecondary, fontSize = 11.sp)
                 }
                 IconButton(onClick = { notificationsOpen = true }) {
                     BadgedBox(
@@ -869,13 +602,13 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                     colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.Success),
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) { Text("Cash sale", fontSize = 12.sp, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold) }
+                ) { Text("Cash sale", fontSize = 14.sp, color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = { showCreateOrderScreen = true },
                     colors = ButtonDefaults.buttonColors(containerColor = AjiriwaColors.PrimaryAccent),
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) { Text("Create order", fontSize = 12.sp, color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold) }
+                ) { Text("New order", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.Bold) }
             }
             }
         } else {
@@ -892,7 +625,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text("Cash sale", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Cash sale", color = AjiriwaColors.OnPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     Button(
                         onClick = { showCreateOrderScreen = true },
@@ -900,7 +633,7 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text("+ Create Order", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("+ New order", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     IconButton(onClick = { notificationsOpen = true }) {
                         BadgedBox(
@@ -921,67 +654,19 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
         Column {
         Spacer(Modifier.height(if (isCompact) 6.dp else 10.dp))
 
-        if (isCompact) {
-            CompactOrdersFilters(
-                statusOptions = statusOptions,
-                selectedStatus = statusFilter,
-                onStatusSelected = { statusFilter = it; page = 1 },
-                startDate = startDate,
-                endDate = endDate,
-                onStartDateClick = { showStartDatePicker = true },
-                onEndDateClick = { showEndDatePicker = true },
-                onClearDateRange = {
-                    startDate = null
-                    endDate = null
-                    quickDateRange = ""
-                    page = 1
-                }
-            )
-        } else {
-            LazyRow(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(statusOptions) { (value, label) ->
-                    val selected = statusFilter == value
-                    Surface(
-                        color = if (selected) AjiriwaColors.Primary else AjiriwaColors.Surface,
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.clickable { statusFilter = value; page = 1 }
-                    ) {
-                        Text(
-                            label,
-                            color = if (selected) AjiriwaColors.OnPrimary else AjiriwaColors.TextSecondary,
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                        )
-                    }
-                }
-            }
-        }
+        OrderFilters(
+            datePreset, startDate, endDate,
+            onPreset = { p -> if (p == "custom") showStartDatePicker = true else { datePreset = p; page = 1 } },
+            onFrom = { showStartDatePicker = true }, onTo = { showEndDatePicker = true },
+            statusOptions, statusFilter, onStatus = { statusFilter = it; page = 1 },
+        )
 
         OutlinedTextField(
             value = search, onValueChange = { search = it }, singleLine = true,
-            label = { Text("Search customer name or order id") },
+            label = { Text("Search customer name") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
         )
 
-        if (!isCompact) {
-            LazyRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("" to "Any date", "today" to "Today", "week" to "7 days", "month" to "30 days")) { (v, label) ->
-                    FilterChip(
-                        selected = quickDateRange == v,
-                        onClick = {
-                            quickDateRange = v
-                            startDate = null
-                            endDate = null
-                            page = 1
-                        },
-                        label = { Text(label, fontSize = 12.sp) }
-                    )
-                }
-            }
-        }
         }
         }
 
@@ -992,18 +677,24 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
             loading && orders.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = AjiriwaColors.Primary)
             }
-            error != null -> EmptyState(Icons.Filled.ShoppingCart, "Couldn't load orders", error!!)
-            orders.isEmpty() -> EmptyState(Icons.Filled.ShoppingCart, "No orders", "No ${statusFilter.lowercase().ifBlank { "" }} orders found.")
+            orders.isEmpty() && error != null -> com.example.psbill.ui.components.ErrorState(error!!) { load() }
+            orders.isEmpty() -> EmptyState(Icons.Filled.ShoppingCart, "No orders",
+                emptyOrdersText(datePreset, statusOptions.firstOrNull { it.first == statusFilter }?.second.orEmpty(), search))
             else -> {
+                error?.let { why ->
+                    com.example.psbill.ui.components.Banner(why, "These are the orders from ${loadedAt?.let { Fmt.agoMillis(it) } ?: "before"}.",
+                        com.example.psbill.ui.components.Tone.Warn, "Retry") { load() }
+                    Spacer(Modifier.height(8.dp))
+                }
                 LazyColumn(
                     Modifier.weight(1f),
                     state = listState,
                     contentPadding = PaddingValues(horizontal = if (isCompact) 4.dp else 12.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                 ) {
-                    items(orders) { order ->
+                    items(orders, key = { it.optString("id") }) { order ->
                         val showOmw = omwShow(order, omwAt(order))
-                        OrderCard(order, onTap = { selectedOrder = order }, onMyWay = if (!showOmw) null else {
+                        OrderRow(order, onTap = { selectedOrder = order }, onMyWay = if (!showOmw) null else {
                             { OnMyWayButton(omwAt(order), order.optString("id") in omwBusy, onClick = { onMyWay(order) },
                                 modifier = Modifier.fillMaxWidth()) }
                         })
@@ -1018,11 +709,11 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { if (page > 1) { page--; load() } }, enabled = page > 1) {
+                        TextButton(onClick = { if (page > 1) page-- }, enabled = page > 1) {
                             Text("← Prev", color = if (page > 1) AjiriwaColors.Primary else AjiriwaColors.TextSecondary)
                         }
                         Text("Page $page / $totalPages", color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
-                        TextButton(onClick = { if (page < totalPages) { page++; load() } }, enabled = page < totalPages) {
+                        TextButton(onClick = { if (page < totalPages) page++ }, enabled = page < totalPages) {
                             Text("Next →", color = if (page < totalPages) AjiriwaColors.Primary else AjiriwaColors.TextSecondary)
                         }
                     }
@@ -1034,137 +725,11 @@ fun OrdersScreen(server: String, headers: () -> Headers, modifier: Modifier = Mo
     }
 }
 
-@Composable
-private fun OrderCard(order: JSONObject, onTap: () -> Unit, onMyWay: (@Composable () -> Unit)? = null) {
-    val id = order.optString("id").takeLast(6).uppercase()
-    val customer = order.optString("whatsapp_name").ifBlank { order.optString("user_phone").ifBlank { "Customer" } }
-    val amount = order.optString("amount").ifBlank { order.optString("total_amount", "0") }
-    val status = order.optString("status", "PENDING")
-    val locDetails = order.optJSONObject("location_details")
-    val hasLocation = locDetails != null && (locDetails.optDouble("lat", 0.0) != 0.0)
-
-    GlassCard(
-        modifier = Modifier.clickable { onTap() },
-        borderColor = AjiriwaColors.Border,
-        backgroundColor = AjiriwaColors.Surface.copy(alpha = 0.7f)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Order #$id", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    if (hasLocation) Icon(Icons.Filled.LocationOn, contentDescription = null, tint = AjiriwaColors.PrimaryAccent, modifier = Modifier.size(15.dp))
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(customer, color = AjiriwaColors.TextSecondary, fontSize = 12.sp)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    "KSh $amount",
-                    color = AjiriwaColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                )
-                Spacer(Modifier.height(4.dp))
-                PillChip(status.replaceFirstChar { it.uppercase() }, statusChipColor(status), showDot = true)
-            }
-        }
-        if (onMyWay != null) { Spacer(Modifier.height(8.dp)); onMyWay() }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CompactOrdersFilters(
-    statusOptions: List<Pair<String, String>>,
-    selectedStatus: String,
-    onStatusSelected: (String) -> Unit,
-    startDate: String?,
-    endDate: String?,
-    onStartDateClick: () -> Unit,
-    onEndDateClick: () -> Unit,
-    onClearDateRange: () -> Unit,
-) {
-    var statusExpanded by remember { mutableStateOf(false) }
-    val selectedLabel = statusOptions.firstOrNull { it.first == selectedStatus }?.second ?: "All"
-
-    ExposedDropdownMenuBox(
-        expanded = statusExpanded,
-        onExpandedChange = { statusExpanded = !statusExpanded },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-    ) {
-        OutlinedTextField(
-            value = selectedLabel,
-            onValueChange = {},
-            modifier = Modifier.fillMaxWidth().menuAnchor(),
-            readOnly = true,
-            singleLine = true,
-            label = { Text("Status") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusExpanded) },
-        )
-        ExposedDropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }) {
-            statusOptions.forEach { (value, label) ->
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                        statusExpanded = false
-                        onStatusSelected(value)
-                    }
-                )
-            }
-        }
-    }
-
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OutlinedButton(onClick = onStartDateClick, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-            Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(startDate ?: "Start date", fontSize = 12.sp)
-        }
-        OutlinedButton(onClick = onEndDateClick, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-            Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(endDate ?: "End date", fontSize = 12.sp)
-        }
-    }
-
-    if (!startDate.isNullOrBlank() || !endDate.isNullOrBlank()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "${startDate ?: "…"} → ${endDate ?: "…"}",
-                color = AjiriwaColors.TextSecondary,
-                fontSize = 11.sp,
-            )
-            TextButton(onClick = onClearDateRange) { Text("Clear dates") }
-        }
-    }
-}
-
 private fun alertSeverityRank(a: JSONObject) = when (a.optString("severity")) {
     "CRITICAL" -> 0
     "WARNING" -> 1
     else -> 2
 }
-
-private fun statusChipColor(status: String): Color = when (status.uppercase()) {
-    "DELIVERED", "COMPLETED", "PAID" -> AjiriwaColors.Success
-    "PENDING" -> AjiriwaColors.Warning
-    "PROCESSING", "AWAITING_DELIVERY" -> AjiriwaColors.PrimaryAccent
-    "ON_MY_WAY" -> AjiriwaColors.PrimaryAccent
-    "CANCELLED", "FAILED" -> AjiriwaColors.Danger
-    else -> AjiriwaColors.TextSecondary
-}
-
-
-private fun String?.ifNullOrBlank(default: String): String =
-    if (isNullOrBlank()) default else this!!
 
 data class MpesaOption(
     val txCode: String,
@@ -1249,20 +814,3 @@ fun fetchServerMpesa(client: OkHttpClient, base: String, headers: Headers, partn
         emptyList()
     }
 }
-
-/** Local start date (YYYY-MM-DD) for the quick date filters. */
-private fun dateRangeStart(range: String): String? {
-    val days = when (range) { "today" -> 0; "week" -> 6; "month" -> 29; else -> return null }
-    val c = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -days) }
-    return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(c.time)
-}
-
-private fun parseIsoDate(value: String?): Long? {
-    if (value.isNullOrBlank()) return null
-    return runCatching {
-        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(value)?.time
-    }.getOrNull()
-}
-
-private fun isoDate(ms: Long): String =
-    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(ms))

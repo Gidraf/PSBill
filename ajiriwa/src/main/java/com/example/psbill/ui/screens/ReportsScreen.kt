@@ -42,10 +42,10 @@ import java.util.concurrent.TimeUnit
  *  added by the branch interceptor). Downloaded to the app's cache, then opened or shared (WhatsApp, email, Drive). */
 @Composable
 fun ReportsScreen(ctx: ModuleContext) {
-    var tab by rememberSaveable { mutableStateOf("week") }
+    var tab by rememberSaveable { mutableStateOf("day") }
     Column(Modifier.fillMaxSize()) {
-        ChipTabs(listOf("week" to "Weekly report", "sales" to "Sales download"), tab, { tab = it })
-        if (tab == "week") WeeklyReport(ctx)
+        ChipTabs(listOf("day" to "Day", "week" to "Week", "month" to "Month", "sales" to "Sales download"), tab, { tab = it })
+        if (tab != "sales") androidx.compose.runtime.key(tab) { PeriodReport(ctx, tab) }
         else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             SalesDownloadCard(ctx)
         }

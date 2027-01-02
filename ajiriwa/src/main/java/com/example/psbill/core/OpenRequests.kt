@@ -12,4 +12,6 @@ object OpenRequests {
     val waChat = MutableStateFlow<String?>(null)
     /** Open the meter reading screen now (owner 2026-12-07: read the meter at any time - Tanks button, alert, notification). */
     val meter = MutableStateFlow(false)
+    /** Open Orders on "To finish" (orders waiting for products or to be closed; the "Close N open orders" alert). */
+    val toFinish = MutableStateFlow(false)
 }

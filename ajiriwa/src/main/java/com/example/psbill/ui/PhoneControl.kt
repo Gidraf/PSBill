@@ -129,6 +129,7 @@ private fun lookOf(kind: String): AlertLook = when {
     kind == "NEGATIVE_STOCK" -> AlertLook("⚠️", "Fix the stock", "stock")
     kind == "DAILY_CLOSE" -> AlertLook("💵", "Count the cash", "stock")
     kind == "BAD_FEEDBACK" -> AlertLook("⭐", "Call the customer back", "orders")
+    kind == "OPEN_WATER_ORDERS" -> AlertLook("🧺", "Finish the orders", "orders")
     kind == "VALUE_PLAN_DELIVER" -> AlertLook("🚚", "See deliveries", "orders")
     kind == "VALUE_APPROVE" || kind == "VALUE_REPLY" -> AlertLook("💬", "Check messages", "customers")
     kind == "VALUE_REWARD" -> AlertLook("🎁", "Give the reward", "customers")
@@ -157,6 +158,7 @@ fun AlertsBanner(onOpen: (String) -> Unit) {
         ActivityLog.log("alert_open", detail = JSONObject().put("kind", a.optString("kind")))
         open = false
         if (a.optString("kind") in setOf("METER_READING", "DAILY_METER", "METER_READING_NEEDED")) com.example.psbill.core.OpenRequests.meter.value = true
+        if (a.optString("kind") == "OPEN_WATER_ORDERS") com.example.psbill.core.OpenRequests.toFinish.value = true
         onOpen(lookOf(a.optString("kind")).screen)
     }
     Surface(

@@ -78,11 +78,9 @@ object StockFeature : FeatureModule() {
         suspend fun units() = call(Request.Builder().url("${ctx.baseUrl}/api/v1/business-units/${ctx.partnerId}"))
         suspend fun movements() = call(Request.Builder().url("$base/movements?limit=40"))
         suspend fun flow(days: Int): JSONObject {
-            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-            val cal = java.util.Calendar.getInstance()
-            val to = fmt.format(cal.time)
-            cal.add(java.util.Calendar.DAY_OF_YEAR, -(days - 1))
-            return call(Request.Builder().url("$base/reports/flow?from=${fmt.format(cal.time)}&to=$to"))
+            val to = com.example.psbill.ui.components.Fmt.today()   // the shop's day, whatever the phone's time zone
+            val from = com.example.psbill.ui.components.Fmt.shiftDay(to, -(days - 1))
+            return call(Request.Builder().url("$base/reports/flow?from=$from&to=$to"))
         }
         /** Today's meter reading + cash count (server daily_check.py); a reading saved here unlocks the app too. */
         suspend fun tally(days: Int = 60) = call(Request.Builder().url("$base/tally?days=$days"))
@@ -220,6 +218,7 @@ object StockFeature : FeatureModule() {
             }
             when (tab) {
                 0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (ctx.isWater) item(key = "ice_plan") { com.example.psbill.ui.screens.IcePlanHint(ctx) }
                     // meter reading first (owner 2026-11-26), then the filter turn, then the tanks
                     item(key = "today_meter") {
                         TodayMeterCard(api, reload) { _ -> com.example.psbill.core.OpenRequests.meter.value = true }
@@ -717,7 +716,7 @@ object StockFeature : FeatureModule() {
                 color = if (overdue) AjiriwaColors.Danger else AjiriwaColors.TextSecondary, fontSize = 13.sp,
             )
             s.optString("last_change").takeIf { it.length >= 16 }?.let {
-                Text("Last change ${it.take(16).replace('T', ' ')} UTC", color = AjiriwaColors.TextMuted, fontSize = 11.sp)
+                Text("Last change ${com.example.psbill.ui.components.Fmt.dateTime(it)}", color = AjiriwaColors.TextMuted, fontSize = 11.sp)
             }
             checks?.optJSONArray("checks")?.optJSONObject(0)?.let { c ->
                 val flag = c.optBoolean("flag")
@@ -828,7 +827,7 @@ object StockFeature : FeatureModule() {
             Text(item.optString("name"), color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             if (item.optBoolean("meter_enabled")) Text(
                 "Meter${item.optString("meter_number").takeIf { it.isNotBlank() && it != "null" }?.let { " $it" } ?: ""} · last ${fmt(item.optDouble("last_meter_reading", 0.0))} ${item.optString("meter_unit").takeIf { it != "null" } ?: ""}" +
-                    (item.optString("last_meter_at").takeIf { it.length >= 16 }?.let { " · ${it.take(16).replace('T', ' ')}" } ?: ""),
+                    (item.optString("last_meter_at").takeIf { it.length >= 16 }?.let { " · ${com.example.psbill.ui.components.Fmt.dateTime(it)}" } ?: ""),
                 color = AjiriwaColors.TextMuted, fontSize = 11.sp,
             )
             // one tank (water bought purified, DISPENSE): no second tank to draw
@@ -1240,7 +1239,7 @@ object StockFeature : FeatureModule() {
                     Column(Modifier.weight(1f)) {
                         Text("${m.optString("item_name")} · ${typeLabel(m.optString("type"))}${if (voided) " (reversed)" else ""}",
                             color = if (voided) AjiriwaColors.TextMuted else AjiriwaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${fmt(m.optDouble("quantity"))} ${m.optString("unit")} · ${m.optString("created_at").take(16).replace('T', ' ')} · ${m.optString("recorded_by_name", "")}",
+                        Text("${fmt(m.optDouble("quantity"))} ${m.optString("unit")} · ${com.example.psbill.ui.components.Fmt.dateTime(m.optString("created_at"))} · ${m.optString("recorded_by_name", "")}",
                             color = AjiriwaColors.TextMuted, fontSize = 11.sp)
                         m.optString("note").takeIf { it.isNotBlank() && it != "null" }?.let { Text(it, color = AjiriwaColors.TextSecondary, fontSize = 11.sp) }
                     }
@@ -1384,7 +1383,7 @@ object StockFeature : FeatureModule() {
                     line("Days with less than zero sold", "$negDays of ${dy.optInt("count")}", negDays > 0)
                     rd.optJSONArray("went_back_rows")?.let { a ->
                         (0 until minOf(a.length(), 3)).forEach { i -> a.optJSONObject(i)?.let { r ->
-                            Text("Reading ${fmt(r.optDouble("reading"))} after ${fmt(r.optDouble("previous"))} · ${r.optString("at").take(16).replace('T', ' ')}",
+                            Text("Reading ${fmt(r.optDouble("reading"))} after ${fmt(r.optDouble("previous"))} · ${com.example.psbill.ui.components.Fmt.dateTime(r.optString("at"))}",
                                 fontSize = 11.sp, color = AjiriwaColors.TextMuted)
                         } }
                     }

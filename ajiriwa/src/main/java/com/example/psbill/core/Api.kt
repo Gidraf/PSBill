@@ -24,7 +24,8 @@ import java.security.MessageDigest
  * One way to call the CVPAP API from the new screens: JSON in, JSON out, the server's own words on errors
  * ("Only the business owner can do this." for 403 OWNER_ONLY), through the logged OkHttp client.
  */
-class ApiException(message: String, val code: Int) : IOException(message)
+/** [reason] = the server's own code word for the refusal ("LOW_WATER"), so a form can offer "Save anyway". */
+class ApiException(message: String, val code: Int, val reason: String = "") : IOException(message)
 
 class Api(private val ctx: ModuleContext) {
     private val http get() = ActivityLog.client
@@ -41,7 +42,7 @@ class Api(private val ctx: ModuleContext) {
         }
         http.newCall(b.build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
-            if (!r.isSuccessful) throw ApiException(errorText(text, r.code), r.code)
+            if (!r.isSuccessful) throw ApiException(errorText(text, r.code), r.code, runCatching { JSONObject(text).optString("code") }.getOrDefault(""))
             text
         }
     }
@@ -67,6 +68,7 @@ class Api(private val ctx: ModuleContext) {
     suspend fun get(path: String): JSONObject = parse(raw(path))
     suspend fun post(path: String, body: JSONObject = JSONObject()): JSONObject = parse(raw(path, "POST", body))
     suspend fun put(path: String, body: JSONObject): JSONObject = parse(raw(path, "PUT", body))
+    suspend fun patch(path: String, body: JSONObject): JSONObject = parse(raw(path, "PATCH", body))
     suspend fun delete(path: String, body: JSONObject? = null): JSONObject = parse(raw(path, "DELETE", body))
 
     companion object {

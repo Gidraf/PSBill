@@ -34,9 +34,11 @@ fun TodayScreen(ctx: ModuleContext) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 (if (all) alerts else alerts.take(3)).forEach { a ->
                     val tone = when (a.s("severity").uppercase()) { "CRITICAL", "HIGH", "ERROR" -> Tone.Bad; "INFO", "LOW" -> Tone.Info; else -> Tone.Warn }
-                    val target = when (a.s("tab")) { "daily", "stock", "filters", "meter" -> "stock"; "customers", "routes", "sales" -> "board"; "messages" -> "sms"; "orders" -> "orders"; else -> null }
+                    val finish = a.s("kind") == "OPEN_WATER_ORDERS"   // the server names no tab for this one
+                    val target = if (finish) "orders" else when (a.s("tab")) { "daily", "stock", "filters", "meter" -> "stock"; "customers", "routes", "sales" -> "board"; "messages" -> "sms"; "orders" -> "orders"; else -> null }
                     Banner(a.s("title") + if (a.i("count") > 1) " (${a.i("count")})" else "", a.s("message").takeIf { it.isNotBlank() }, tone,
-                        a.s("action").takeIf { it.isNotBlank() && target != null }, target?.let { t -> { ctx.navigateTo(t) } })
+                        a.s("action").ifBlank { if (finish) "Finish" else "" }.takeIf { it.isNotBlank() && target != null },
+                        target?.let { t -> { if (finish) com.example.psbill.core.OpenRequests.toFinish.value = true; ctx.navigateTo(t) } })
                 }
                 if (alerts.size > 3) TextButton(onClick = { all = !all }) {
                     Text(if (all) "Show fewer" else "Show ${alerts.size - 3} more")
@@ -92,7 +94,7 @@ private fun OpenOrdersCard(ctx: ModuleContext, d: JSONObject) {
                         Text(Fmt.kes(o.d("amount")), style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
                         if (o.b("paid")) Tag("Paid", AjiriwaColors.Success) else Tag("Not paid", if (hrs > 3) AjiriwaColors.Danger else AjiriwaColors.Warning)
                     }
-                }, onClick = { ctx.navigateTo("orders") })
+                }, onClick = { com.example.psbill.core.OpenRequests.order.value = o.s("id").ifBlank { null }; ctx.navigateTo("orders") })
             if (i < minOf(list.size, 5) - 1) RowDivider()
         }
         if (list.size > 5) Text("+ ${list.size - 5} more", Modifier.padding(Space.lg), style = MaterialTheme.typography.labelMedium,
