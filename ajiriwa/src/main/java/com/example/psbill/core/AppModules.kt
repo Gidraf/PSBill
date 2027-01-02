@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MarkunreadMailbox
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
@@ -70,6 +72,10 @@ object AppModules {
     /** Water -> ice -> 1 kg bags -> cooler boxes at customers (CVPAP ice.py). */
     val iceNav = NavModule("ice", "Ice & cooler boxes", Icons.Filled.AcUnit, order = 17)
     val inboxNav = NavModule("inbox", "WhatsApp", Icons.AutoMirrored.Filled.Chat, order = 32)
+    /** Work email of the signed-in person, only their own (CVPAP mailbox.py). */
+    val mailNav = NavModule("mail", "Mail", Icons.Filled.MarkunreadMailbox, order = 33)
+    /** The shop's own website: products shown / out of stock, words, delivery fee, team (CVPAP partner_site.py). */
+    val websiteNav = NavModule("website", "Website", Icons.Filled.Language, listOf("orders"), order = 21)
     val usageNav = NavModule("usage", "Usage & airtime", Icons.Filled.Bolt, order = 96)
     /** Sales report downloads: Excel / PDF / CSV (owner 2026-12-12). */
     val reportsNav = NavModule("reports", "Reports & downloads", Icons.Filled.Download, order = 13)
@@ -89,11 +95,11 @@ object AppModules {
     /** A water shop gets the water menu (owner 2026-12-06: Fortress opened on Arcade): only these screens, whatever
      *  other modules the account carries, and Orders / Tanks / Customers always (their modules are added). */
     val waterKeys = setOf("today", "board", "equipment", "ice", "orders", "stock", "customers", "catalogue", "sms", "inbox", "device_sync",
-        "apps", "usage", "reports", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup")
+        "apps", "usage", "reports", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup", "mail", "website")
     val waterModules = setOf("orders", "inventory", "customers")
 
     /** Screens only the owner opens (money, staff, settings); attendants never see them. */
-    val ownerOnlyKeys = setOf("today", "usage", "reports", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup")
+    val ownerOnlyKeys = setOf("today", "usage", "reports", "staff", "billing", "business", "businesses", "shops", "photos", "roles", "setup", "website")
 
     /** Every nav item compiled into this build, in drawer order. */
     val partnerNav: List<NavModule>
@@ -101,7 +107,7 @@ object AppModules {
             builtInNav.filter { CompiledModules.has(it.first) }.map { it.second } + deviceSyncNav +
             // Phone apps = launcher mode + PhoneLock of the BUSINESS phone; never on an owner's personal phone
             (if (AppVariant.isOwner) emptyList() else listOf(appsNav)) +
-            listOf(todayNav, boardNav, equipmentNav, iceNav, inboxNav, usageNav, reportsNav, staffNav, billingNav, businessNav, businessesNav, shopsNav, photosNav, rolesNav, setupNav))
+            listOf(todayNav, boardNav, equipmentNav, iceNav, inboxNav, mailNav, websiteNav, usageNav, reportsNav, staffNav, billingNav, businessNav, businessesNav, shopsNav, photosNav, rolesNav, setupNav))
             .sortedBy { it.order }
 
     /**
@@ -127,7 +133,7 @@ object AppModules {
     /** Drawer keys an attendant sees (owner 2026-11-26: proper privileges): the day's work, no owner screens
      *  (Dashboard, Catalogue, Marketing, Sync & tracking). "apps" shows them only the apps the owner allowed
      *  (PhoneLock), without the lock controls. The server's staff_fence is the real guard. */
-    val attendantKeys = setOf("stock", "orders", "customers", "sms", "printing", "properties", "kiosk", "wifi", "apps", "board", "inbox", "equipment", "ice")
+    val attendantKeys = setOf("stock", "orders", "customers", "sms", "printing", "properties", "kiosk", "wifi", "apps", "board", "inbox", "equipment", "ice", "mail")
 
     /** [arcade] = [ArcadeGate.allowed]: without it no arcade screen is listed, whatever [allowed] holds. */
     fun partnerVisible(allowed: Set<String>, canSendSms: Boolean, arcade: Boolean): List<NavModule> {

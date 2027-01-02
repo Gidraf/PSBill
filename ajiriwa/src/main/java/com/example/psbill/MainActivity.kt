@@ -1141,6 +1141,7 @@ class MainActivity : ComponentActivity() {
             val doLogout: () -> Unit = {
                 com.example.psbill.core.ActivityLog.log("logout", context = context)
                 com.example.psbill.core.ApiCache.clear(context)
+                com.example.psbill.core.MailKey.save(context, null)
                 com.example.psbill.core.CompiledModules.features.forEach { runCatching { it.onLogout(context) } }
                 com.example.psbill.core.DeviceAgent.onLogout(context)
                 com.example.psbill.ui.theme.BrandPrefs.clear(context)
@@ -1295,6 +1296,8 @@ class MainActivity : ComponentActivity() {
                         "device_sync" -> com.example.psbill.ui.DeviceSyncScreen(moduleCtx)
                         "today" -> com.example.psbill.ui.screens.TodayScreen(moduleCtx)
                         "board" -> com.example.psbill.ui.screens.BoardScreen(moduleCtx)
+                        "mail" -> com.example.psbill.ui.screens.MailScreen(moduleCtx)
+                        "website" -> com.example.psbill.ui.screens.WebsiteScreen(moduleCtx)
                         "equipment" -> com.example.psbill.ui.screens.EquipmentScreen(moduleCtx)
                         "ice" -> com.example.psbill.ui.screens.IceScreen(moduleCtx)
                         "inbox" -> com.example.psbill.ui.screens.InboxScreen(moduleCtx)
@@ -2318,6 +2321,8 @@ class MainActivity : ComponentActivity() {
                                                 userJson.put("account_type", accountType)
                                                 if (accountType == "admin") userJson.put("is_super_admin", true)
                                                 userJson.put("staff_role", json.optString("staff_role", "owner"))
+                                                // opens this person's own mailbox; without a work email there is none (the old one is forgotten)
+                                                com.example.psbill.core.MailKey.save(context, json.optString("mail_key"))
                                                 onLoginSuccess(token, partnerId, userJson.toString())
                                                 Toast.makeText(context, "Login successful", Toast.LENGTH_SHORT).show()
                                             } catch (e: Exception) {

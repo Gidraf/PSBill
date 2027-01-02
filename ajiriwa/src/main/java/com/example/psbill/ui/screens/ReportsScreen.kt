@@ -18,8 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.example.psbill.core.ActivityLog
-import com.example.psbill.core.ModuleContext
+import com.example.psbill.core.*
 import com.example.psbill.ui.components.*
 import com.example.psbill.ui.theme.AjiriwaColors
 import com.example.psbill.ui.theme.Space
@@ -44,10 +43,81 @@ import java.util.concurrent.TimeUnit
 fun ReportsScreen(ctx: ModuleContext) {
     var tab by rememberSaveable { mutableStateOf("day") }
     Column(Modifier.fillMaxSize()) {
-        ChipTabs(listOf("day" to "Day", "week" to "Week", "month" to "Month", "sales" to "Sales download"), tab, { tab = it })
-        if (tab != "sales") androidx.compose.runtime.key(tab) { PeriodReport(ctx, tab) }
+        ChipTabs(listOf("day" to "Day", "week" to "Week", "month" to "Month", "sales" to "Sales download", "email" to "By email"), tab, { tab = it })
+        if (tab == "email") ReportByEmail(ctx)
+        else if (tab != "sales") androidx.compose.runtime.key(tab) { PeriodReport(ctx, tab) }
         else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             SalesDownloadCard(ctx)
+        }
+    }
+}
+
+private val WEEKDAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+/** The weekly report by email: day, time, from which address, to whom, and a test now (server: CVPAP report_mail.py). */
+@Composable
+private fun ReportByEmail(ctx: ModuleContext) {
+    val api = remember(ctx.server, ctx.partnerId) { com.example.psbill.core.Api(ctx) }
+    val scope = rememberCoroutineScope()
+    val path = "/api/v1/mail-reports/${ctx.partnerId}"
+    var d by remember { mutableStateOf<JSONObject?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var emails by remember { mutableStateOf("") }
+    var to by remember { mutableStateOf("") }
+    fun go(fn: suspend () -> Unit) {
+        busy = true; error = null; note = null
+        scope.launch { try { fn() } catch (e: Exception) { error = e.message ?: "Not saved" } finally { busy = false } }
+    }
+    fun show(x: JSONObject) { d = x; emails = x.strings("emails").joinToString(", ") }
+    fun save(k: String, v: Any) = go { show(api.put(path, JSONObject().put(k, v))); note = "Saved" }
+    LaunchedEffect(path) { go { show(api.get(path)) } }
+    val x = d ?: run { if (error != null) ErrorState(error!!) { go { show(api.get(path)) } } else SkeletonScreen(kpis = 0); return }
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        @Composable fun Line(label: String, k: String) = Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), color = AjiriwaColors.TextPrimary); Switch(x.b(k), { save(k, it) }, enabled = !busy)
+        }
+        Line("Send the weekly report by email", "weekly_enabled")
+        Choice("Day", WEEKDAYS.mapIndexed { i, n -> i to n }, x.i("weekday"), !busy) { save("weekday", it) }
+        Choice("Time", (0..23).map { it to "%02d:00".format(it) }, x.i("hour"), !busy) { save("hour", it) }
+        Choice("From", listOf("" to "Ajiriwa's address") + x.strings("senders").map { it to it }, x.s("from_address"), !busy) { save("from_address", it) }
+        if (x.strings("senders").isEmpty()) Text("Your own address shows here once your domain is ready.", style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+        Line("Add the sales report (PDF and Excel)", "attach_sales")
+        SectionHeader("People who get it")
+        val ids = x.strings("user_ids")
+        x.arr("people").forEach { p ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(p.s("id") in ids, { on -> save("user_ids", org.json.JSONArray(if (on) ids + p.s("id") else ids - p.s("id"))) }, enabled = !busy)
+                Text("${p.s("name")} (${p.s("email")})", color = AjiriwaColors.TextPrimary)
+            }
+        }
+        OutlinedTextField(emails, { emails = it }, Modifier.fillMaxWidth(), label = { Text("Other emails, with a comma between") })
+        OutlinedButton(onClick = { save("emails", org.json.JSONArray(emails.split(",").map { it.trim() }.filter { it.isNotEmpty() })) }, enabled = !busy) { Text("Save the emails") }
+        Text("Goes to: ${x.strings("recipients").joinToString(", ").ifBlank { "nobody yet" }}", style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+        SectionHeader("Try it")
+        OutlinedTextField(to, { to = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Send a test to") }, singleLine = true)
+        error?.let { Banner("Problem", it, Tone.Bad) }
+        note?.let { Banner(it, tone = Tone.Good) }
+        PrimaryButton("Send a test now", enabled = to.contains("@"), busy = busy, onClick = {
+            go {
+                val r = api.post("$path/test", JSONObject().put("to", to))
+                if (r.i("sent") < 1) throw IllegalStateException("The test could not be sent.")
+                note = "Test sent. Look in the inbox of $to, and in Spam."
+            }
+        })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Choice(label: String, options: List<Pair<T, String>>, value: T, enabled: Boolean, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(open, { if (enabled) open = it }) {
+        OutlinedTextField(options.firstOrNull { it.first == value }?.second ?: options.first().second, {}, Modifier.fillMaxWidth().menuAnchor(), readOnly = true, enabled = enabled,
+            label = { Text(label) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) })
+        ExposedDropdownMenu(open, { open = false }) {
+            options.forEach { (k, t) -> DropdownMenuItem(text = { Text(t) }, onClick = { open = false; if (k != value) onPick(k) }) }
         }
     }
 }
