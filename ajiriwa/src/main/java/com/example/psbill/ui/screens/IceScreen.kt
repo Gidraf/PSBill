@@ -1,5 +1,6 @@
 package com.example.psbill.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
@@ -25,7 +26,9 @@ import java.util.UUID
 
 /*
  * Ice & cooler boxes (server: app/services/ice.py, /api/v1/ice/<pid>). One screen from top to bottom like the work:
- * freezer (water in, ice out, bags packed), what is freezing now, then the cooler boxes and where each one is.
+ * the plan (boxes to fetch, ice to check), the freezer, then the cooler boxes and where each one is.
+ * The normal way: water is sealed in the 1 kg bags FIRST and then frozen, so a power cut loses nothing - the bags
+ * freeze again. A box goes out together with its ice, for 24 hours (48 at most).
  * A delivery to a box is a normal order on the shop's name, so their M-Pesa settles it. Only the owner changes the
  * price, the boxes and an agreed rent (the server refuses attendants).
  */
@@ -42,15 +45,32 @@ internal fun plain(v: Double?): String = when { v == null -> ""; v % 1.0 == 0.0 
 /** "10 x KES 60 + rent KES 50 = KES 650" */
 internal fun dropTotal(bags: Int, price: Double, rent: Double): String {
     val parts = listOfNotNull("$bags x ${Fmt.kes(price)}".takeIf { bags > 0 }, "rent ${Fmt.kes(rent)}".takeIf { rent > 0 })
-    return if (parts.isEmpty()) "Type the bags you are leaving" else parts.joinToString(" + ") + " = ${Fmt.kes(bags * price + rent)}"
+    return if (parts.isEmpty()) "Nothing to pay" else parts.joinToString(" + ") + " = ${Fmt.kes(bags * price + rent)}"
 }
+
+/** The rent of the time agreed (server: ice.rent_ahead): 48 hours at KES 50 a day = 100. */
+internal fun rentAhead(rent: Double, every: String, hours: Int): Double = if (every == "DAY") rent * ((hours + 23) / 24) else rent
+
+/** "10 kg of ice = 10 litres of water": a bag is 1 kg, and 1 kg of ice is 1 litre. */
+internal fun iceWater(kg: Double?): String = "${n(kg)} kg of ice = ${n(kg)} litres of water"
+
+/** "today 16:40", "tomorrow 09:00", "Mon 4 Jan 09:00" */
+internal fun whenText(iso: String, today: String = Fmt.today()): String = when (val d = Fmt.dayIso(iso)) {
+    null -> "—"
+    today -> "today"
+    Fmt.shiftDay(today, 1) -> "tomorrow"
+    Fmt.shiftDay(today, -1) -> "yesterday"
+    else -> Fmt.day(d)
+} + " " + Fmt.clock(iso)
 
 /** One input of a [FormSheet]; [options] makes it a choice of chips. */
 internal data class Field(val key: String, val label: String, val initial: String = "", val number: Boolean = true, val decimals: Boolean = false,
                           val hint: String? = null, val options: List<Pair<String, String>> = emptyList(), val needed: Boolean = true)
 
 internal class Form(val title: String, val fields: List<Field>, val button: String, val about: String? = null,
-                   val live: ((Map<String, String>) -> String?)? = null, val save: suspend (JSONObject) -> Unit)
+                   val live: ((Map<String, String>) -> String?)? = null,
+                   /** after [key] was typed: other fields that follow from it (bags left -> bags to add) */
+                   val follow: ((key: String, values: Map<String, String>) -> Map<String, String>)? = null, val save: suspend (JSONObject) -> Unit)
 
 @Composable
 fun IceScreen(ctx: ModuleContext) {
@@ -74,8 +94,11 @@ fun IceScreen(ctx: ModuleContext) {
             item { NotSetUp(owner) { form = setUpForm(send("/setup")) } }
             return@ResourceList
         }
-        freezer(o, open = { form = it }, send = ::send,
-            fix = { id, kg -> api.post("$base/batches/$id/done", JSONObject().put("kg", kg)) }, undo = { api.delete("$base/batches/$it") }, reload = res.reload)
+        val fix: suspend (String, JSONObject) -> Unit = { id, body -> api.post("$base/batches/$id/done", body) }
+        if (o.arr("plan").isNotEmpty()) item(key = "plan") {
+            PlanCard(o.arr("plan"), openPlace = { place = it }, check = { id -> o.arr("freezing").firstOrNull { it.s("id") == id }?.let { form = readyForm(it, fix) } })
+        }
+        freezer(o, open = { form = it }, send = ::send, fix = fix, undo = { api.delete("$base/batches/$it") }, reload = res.reload)
         boxes(o, owner, openPlace = { place = it }, open = { form = it }, send = ::send,
             edit = { id -> { body -> api.patch("$base/boxes/$id", body) } })
         if (owner) item(key = "price") {
@@ -89,14 +112,50 @@ fun IceScreen(ctx: ModuleContext) {
         }
     }
     form?.let { f -> FormSheet(f, onDone = { form = null; res.reload() }, onDismiss = { form = null }) }
-    place?.let { id -> PlaceSheet(api, base, id, onChanged = res.reload) { place = null } }
+    place?.let { id -> PlaceSheet(api, base, id, onChanged = res.reload) { back -> place = null; if (back != null) form = takeBackForm(back, send("/places/$id/return")) } }
+}
+
+/** What to do next, late things first. The attendant works down this list. */
+@Composable
+internal fun PlanCard(plan: List<JSONObject>, openPlace: (String) -> Unit, check: (String) -> Unit) = AppCard {
+    SectionHeader("Plan")
+    plan.forEachIndexed { i, p ->
+        if (i > 0) RowDivider(0.dp)
+        val tap: (() -> Unit)? = when (p.s("kind")) { "COLLECT" -> { { openPlace(p.s("placement_id")) } }; "CHECK" -> { { check(p.s("batch_id")) } }; else -> null }
+        val (title, sub) = planText(p)
+        Row((if (tap != null) Modifier.clickable(onClick = tap) else Modifier).fillMaxWidth().heightIn(min = Space.touch).padding(vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = if (p.b("late")) AjiriwaColors.Danger else AjiriwaColors.TextSecondary)
+            }
+            if (p.b("late")) Tag(if (p.s("kind") == "COLLECT") "Late" else "Now", AjiriwaColors.Danger)
+        }
+    }
+}
+
+internal fun planText(p: JSONObject): Pair<String, String> = when (p.s("kind")) {
+    "COLLECT" -> "Fetch ${p.s("box")} from ${p.s("place")}" to (if (p.b("late")) "Was due back " else "Back by ") + whenText(p.s("at"))
+    "CHECK" -> "Check the ice: " + (if (p.i("bags") > 0) "${p.i("bags")} bags" else "${n(p.d("litres"))} litres") to "Freezing since ${whenText(p.s("at"))}"
+    "PACK" -> "Pack ${n(p.d("kg"))} kg of loose ice" to "Into 1 kg bags"
+    else -> "Buy packing bags" to (if (p.i("bags") <= 0) "None left" else "Only ${p.i("bags")} left")
+}
+
+/** On the attendant's first page: the boxes to fetch today, hidden while there is no ice or nothing is out. */
+@Composable
+fun IcePlanHint(ctx: ModuleContext) {
+    val api = remember(ctx.server, ctx.partnerId) { Api(ctx) }
+    val res = rememberResource(api, "/api/v1/ice/${ctx.partnerId}")
+    val next = res.data.arr("plan").filter { it.s("kind") == "COLLECT" }
+    if (next.isEmpty()) return
+    val (title, sub) = planText(next.first())
+    Banner(title, sub + if (next.size > 1) ", and ${next.size - 1} more" else "", if (next.first().b("late")) Tone.Bad else Tone.Info, "Ice plan") { ctx.navigateTo("ice") }
 }
 
 @Composable
 private fun NotSetUp(owner: Boolean, start: () -> Unit) = AppCard {
     Text("Ice cubes", style = MaterialTheme.typography.titleLarge, color = AjiriwaColors.TextPrimary)
     Spacer(Modifier.height(Space.sm))
-    Text("Follow the ice from the water tank to the customer: litres into the freezer, kilos out, 1 kg bags packed, and the cooler box each bag went to.",
+    Text("Follow the ice from the water tank to the customer: water sealed in 1 kg bags, frozen, and the cooler box each bag went out in.",
         style = MaterialTheme.typography.bodyMedium, color = AjiriwaColors.TextSecondary)
     Spacer(Modifier.height(Space.lg))
     if (owner) PrimaryButton("Start selling ice", onClick = start)
@@ -111,44 +170,53 @@ private fun setUpForm(save: suspend (JSONObject) -> Unit) = Form("Start selling 
 
 private fun ref() = "app:ice:${UUID.randomUUID()}"
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun LazyListScope.freezer(o: JSONObject, open: (Form) -> Unit, send: (String) -> (suspend (JSONObject) -> Unit),
-                                  fix: suspend (String, String) -> Unit, undo: suspend (String) -> Unit, reload: () -> Unit) {
+                                  fix: suspend (String, JSONObject) -> Unit, undo: suspend (String) -> Unit, reload: () -> Unit) {
     val fz = o.obj("freezer")
     val bags = o.i("packing_bags")
     val loose = fz.d("loose_kg") ?: 0.0
     item(key = "freezer") {
         AppCard {
-            SectionHeader("In the freezer", subtitle = "${n(fz.d("total_kg"))} kg of ice")
+            SectionHeader("In the freezer", subtitle = iceWater(fz.d("total_kg")))
             Row(Modifier.fillMaxWidth().padding(vertical = Space.sm)) {
-                listOf(n(fz.d("bags")) to "1 kg bags ready", "${n(loose)} kg" to "loose ice", "$bags" to "packing bags left").forEach { (v, l) ->
+                listOfNotNull(n(fz.d("bags")) to "1 kg bags ready", ("${fz.i("refreezing")}" to "freezing again").takeIf { fz.i("refreezing") > 0 },
+                    ("${n(loose)} kg" to "loose ice").takeIf { loose > 0 }, "$bags" to "empty bags left").forEach { (v, l) ->
                     Column(Modifier.weight(1f)) {
                         Text(v, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = AjiriwaColors.TextPrimary)
                         Text(l, style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
                     }
                 }
             }
-            if (bags < 20) { Banner(if (bags <= 0) "No packing bags left" else "Only $bags packing bags left", tone = Tone.Warn); Spacer(Modifier.height(Space.sm)) }
             val water = o.obj("water")
-            PrimaryButton("Put water in the freezer", icon = Icons.Filled.WaterDrop, onClick = {
-                open(Form("Put water in the freezer", listOf(Field("litres", "Litres of water", decimals = true)), "Save",
-                    about = (if (water != null) "${water.s("name")} has ${Fmt.litres(water.d("litres"))}. " else "") + "The litres leave the tank now. 1 litre makes about 1 kg of ice.",
-                    save = send("/batches")))
-            })
-            Spacer(Modifier.height(Space.sm))
-            OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = Space.touch), enabled = loose >= 1 && bags > 0, onClick = {
-                open(Form("Pack 1 kg bags", listOf(Field("bags", "How many bags", minOf(loose.toInt(), bags).toString())), "Save",
-                    about = "You can pack up to ${minOf(loose.toInt(), bags)} now.", save = send("/pack"),
-                    live = { v -> v["bags"]?.toIntOrNull()?.let { "Takes $it kg of loose ice and $it packing bags" } }))
-            }) { Text("Pack 1 kg bags") }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            val have = if (water != null) "${water.s("name")} has ${Fmt.litres(water.d("litres"))}. " else ""
+            PrimaryButton("Fill bags and freeze", icon = Icons.Filled.WaterDrop, enabled = bags > 0, onClick = { open(bagsForm(have, bags, send("/batches"))) })
+            if (loose >= 1 && bags > 0) {
+                Spacer(Modifier.height(Space.sm))
+                OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = Space.touch), onClick = {
+                    open(Form("Pack loose ice", listOf(Field("bags", "How many 1 kg bags", minOf(loose.toInt(), bags).toString())), "Save",
+                        about = "You can pack up to ${minOf(loose.toInt(), bags)} now.", save = send("/pack"),
+                        live = { v -> v["bags"]?.toIntOrNull()?.let { "Takes $it kg of loose ice and $it empty bags" } }))
+                }) { Text("Pack loose ice") }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 TextButton(onClick = {
-                    open(Form("Packing bags bought", listOf(Field("count", "How many bags"),
+                    open(Form("Empty bags bought", listOf(Field("count", "How many bags"),
                         Field("cost", "What you paid for all of them (KES)", needed = false)), "Save", save = send("/bags")))
                 }) { Text("Bags bought") }
+                if (fz.i("bags") > 0) TextButton(onClick = {
+                    open(Form("The power went off", listOf(Field("bags", "Bags that melted", "${fz.i("bags")}")), "Freeze them again",
+                        about = "The water is still in the sealed bags. Keep the freezer closed and they freeze again. Nothing is lost, and they cannot be sent until they are hard.",
+                        save = send("/refreeze")))
+                }) { Text("Power went off") }
                 TextButton(onClick = {
-                    open(Form("Ice that melted", listOf(Field("bags", "1 kg bags", needed = false), Field("kg", "Loose ice in kg", decimals = true, needed = false)),
-                        "Save", save = send("/melted")))
-                }) { Text("Ice melted") }
+                    open(Form("Ice thrown away", listOf(Field("bags", "1 kg bags", needed = false), Field("kg", "Loose ice in kg", decimals = true, needed = false)),
+                        "Save", about = "Only ice you cannot freeze again, like burst bags.", save = send("/melted")))
+                }) { Text("Thrown away") }
+                TextButton(onClick = {
+                    open(Form("Freeze loose ice", listOf(Field("litres", "Litres of water", decimals = true)), "Save",
+                        about = have + "For trays or a tub. Bags are safer: if the power goes off the water stays inside.", save = send("/batches")))
+                }) { Text("Freeze without bags") }
             }
         }
     }
@@ -159,8 +227,8 @@ private fun LazyListScope.freezer(o: JSONObject, open: (Form) -> Unit, send: (St
             now.forEach { b ->
                 Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("${n(b.d("litres"))} litres", style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
-                        Text("Put in ${Fmt.ago(b.s("started_at"))}", style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                        Text(batchName(b), style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary)
+                        Text((if (b.b("refreeze")) "Again after a power cut, " else "Put in ") + Fmt.ago(b.s("started_at")), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
                     }
                     FilledTonalButton(onClick = { open(readyForm(b, fix)) }, modifier = Modifier.heightIn(min = Space.touch)) { Text("It is ready") }
                 }
@@ -171,7 +239,19 @@ private fun LazyListScope.freezer(o: JSONObject, open: (Form) -> Unit, send: (St
     if (ready.isNotEmpty()) item(key = "ready") { MadeLately(ready, open = { open(readyForm(it, fix)) }, undo = undo, reload = reload) }
 }
 
-private fun readyForm(b: JSONObject, fix: suspend (String, String) -> Unit) = Form("Weigh the ice",
+private fun batchName(b: JSONObject) = if (b.i("bags") > 0) "${b.i("bags")} bags" + (if (b.b("refreeze")) "" else " (${n(b.d("litres"))} litres)") else "${n(b.d("litres"))} litres, loose"
+
+internal fun bagsForm(have: String, empty: Int, save: suspend (JSONObject) -> Unit) = Form("Fill bags and freeze", listOf(
+    Field("bags", "How many 1 kg bags", hint = "You have $empty empty bags")), "Save",
+    about = have + "Put 1 litre of water in each bag, seal it, then freeze it.",
+    live = { v -> v["bags"]?.toIntOrNull()?.takeIf { it > 0 }?.let { "$it litres of water + $it bags = $it kg of ice" } }, save = save)
+
+private fun readyForm(b: JSONObject, fix: suspend (String, JSONObject) -> Unit): Form = if (b.i("bags") > 0) Form("Is the ice hard?",
+    listOf(Field("bags", "Good bags", "${if (b.s("status") == "READY") b.i("bags_ready") else b.i("bags")}")), "Save",
+    about = "${b.i("bags")} bags went in. Take off any that burst.",
+    live = { v -> v["bags"]?.toIntOrNull()?.let { b.i("bags") - it }?.takeIf { it > 0 }?.let { "$it burst" } },
+    save = { fix(b.s("id"), it) })
+else Form("Weigh the ice",
     listOf(Field("kg", "Kilos of ice", plain(b.d("kg")), decimals = true)), "Save",
     about = "From ${n(b.d("litres"))} litres of water.",
     live = { v ->
@@ -180,7 +260,10 @@ private fun readyForm(b: JSONObject, fix: suspend (String, String) -> Unit) = Fo
             if (lost >= 0.1) "${n(lost)} litres did not become ice (spilled, melted or left in the trays)" else null
         }
     },
-    save = { fix(b.s("id"), it.getString("kg")) })
+    save = { fix(b.s("id"), it) })
+
+private fun madeName(b: JSONObject) = if (b.i("bags") > 0) "${b.i("bags_ready")} good bags of ${b.i("bags")}" + (if (b.b("refreeze")) ", frozen again" else "")
+    else "${n(b.d("kg"))} kg from ${n(b.d("litres"))} litres"
 
 @Composable
 private fun MadeLately(rows: List<JSONObject>, open: (JSONObject) -> Unit, undo: suspend (String) -> Unit, reload: () -> Unit) {
@@ -188,12 +271,12 @@ private fun MadeLately(rows: List<JSONObject>, open: (JSONObject) -> Unit, undo:
     AppCard {
         SectionHeader("Ice made lately", subtitle = "Tap one to correct it")
         rows.forEach { b ->
-            ListRow(title = "${n(b.d("kg"))} kg from ${n(b.d("litres"))} litres", subtitle = Fmt.dateTime(b.s("done_at")), onClick = { picked = b })
+            ListRow(title = madeName(b), subtitle = Fmt.dateTime(b.s("done_at")), onClick = { picked = b })
         }
     }
     picked?.let { b ->
-        Ask("${n(b.d("kg"))} kg from ${n(b.d("litres"))} litres", "Weigh it again, or undo it: the water goes back to the tank.",
-            yes = "Weigh again", no = "Undo", onYes = { picked = null; open(b) }, onNo = { undo(b.s("id")); reload() }) { picked = null }
+        Ask(madeName(b), if (b.b("refreeze")) "Count the good bags again, or undo it." else "Correct it, or undo it: the water goes back to the tank.",
+            yes = "Correct it", no = "Undo", onYes = { picked = null; open(b) }, onNo = { undo(b.s("id")); reload() }) { picked = null }
     }
 }
 
@@ -216,21 +299,24 @@ private fun LazyListScope.boxes(o: JSONObject, owner: Boolean, openPlace: (Strin
                             style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
                     }
                     if (b.s("status") == "LOST") Tag("Lost", AjiriwaColors.Danger)
-                    else if (at == null) Tag("With you", AjiriwaColors.Success) else Tag("Out since ${Fmt.day(at.s("out_at"))}", AjiriwaColors.Primary)
+                    else if (at == null) Tag("With you", AjiriwaColors.Success) else if (at.b("late")) Tag("Late", AjiriwaColors.Danger) else Tag("At a customer", AjiriwaColors.Primary)
                 }
                 if (at != null) {
                     val t = at.obj("totals")
-                    val last = at.obj("last_drop")
-                    KeyValue("Bags sent", "${t.i("bags")}")
-                    if (last != null) KeyValue("Last time", "${last.i("bags")} bags, ${Fmt.ago(last.s("at"))}")
+                    KeyValue("In the box", "${at.i("in_box")} bags", strong = true)
+                    Text(iceWater(at.i("in_box").toDouble()), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                    if (at.s("due_back_at").isNotBlank()) KeyValue(if (at.b("late")) "Was due back" else "Box back by", whenText(at.s("due_back_at")), valueColor = if (at.b("late")) AjiriwaColors.Danger else AjiriwaColors.TextPrimary)
+                    KeyValue("Rent", rentText(at.d("rent"), at.s("rent_every")).removePrefix("Rent "))
+                    at.obj("rent_due").d("due")?.takeIf { it >= 1 }?.let { KeyValue("Rent not charged yet", Fmt.kes(it), valueColor = AjiriwaColors.Warning) }
                     (t.d("unlinked") ?: 0.0).takeIf { it >= 1 }?.let { KeyValue("Not paid yet", Fmt.kes(it), valueColor = AjiriwaColors.Warning, strong = true) }
-                    at.obj("rent_due").d("due")?.takeIf { it >= 1 }?.let { KeyValue("Rent to charge", Fmt.kes(it)) }
-                    Spacer(Modifier.height(Space.sm))
-                    PrimaryButton("Leave ice here", onClick = { open(dropForm(o, b, at, send("/places/${at.s("id")}/drops"))) })
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.padding(top = Space.sm)) {
+                        OutlinedButton(onClick = { open(takeBackForm(at, send("/places/${at.s("id")}/return"))) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Take box back") }
+                        PrimaryButton("Add ice", modifier = Modifier.weight(1f), onClick = { open(dropForm(o, b, at, send("/places/${at.s("id")}/drops"))) })
+                    }
                 } else {
                     Text(rentText(b.d("rent"), b.s("rent_every")), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.padding(top = Space.sm)) {
-                        if (b.s("status") == "ACTIVE") OutlinedButton(onClick = { open(placeForm(b, owner, send("/boxes/${b.s("id")}/place"))) }, modifier = Modifier.weight(1f).heightIn(min = Space.touch)) { Text("Give to a customer") }
+                        if (b.s("status") == "ACTIVE") OutlinedButton(onClick = { open(placeForm(o, b, owner, send("/boxes/${b.s("id")}/place"))) }, modifier = Modifier.weight(1f).heightIn(min = Space.touch)) { Text("Send out with ice") }
                         if (owner) TextButton(onClick = { open(boxForm(b, edit(b.s("id")))) }) { Text("Edit") }
                     }
                 }
@@ -246,39 +332,72 @@ private fun boxForm(b: JSONObject?, save: suspend (JSONObject) -> Unit) = Form(i
     Field("litres", "Size in litres", if (b == null) "10" else plain(b.d("litres")), decimals = true),
     Field("bags_fit", "1 kg bags it holds", b?.i("bags_fit")?.toString() ?: "", hint = "Fill the box once and count them", needed = b != null),
     Field("rent", "Rent (KES)", plain(b.d("rent")), hint = "0 if you lend it free", needed = false),
-    Field("rent_every", "Rent is paid", b.s("rent_every", "WEEK"), options = EVERY),
+    Field("rent_every", "Rent is paid", b.s("rent_every", "DAY"), options = EVERY),
     if (b != null) Field("status", "The box is", b.s("status", "ACTIVE"), options = listOf("ACTIVE" to "In use", "LOST" to "Lost", "RETIRED" to "Broken or sold")) else null), "Save", save = save,
     about = if (b == null) "If you leave the bags empty we start with 5 for 4.5 litres and 10 for 10 litres." else null)
 
-private fun placeForm(b: JSONObject, owner: Boolean, save: suspend (JSONObject) -> Unit) = Form("Give ${b.s("name")} to a customer", listOfNotNull(
-    Field("place", "Name of the place", number = false, hint = "Like Kilimani Wines & Spirits"),
-    Field("phone", "Phone they pay M-Pesa with", hint = "So their payment is matched by itself"),
-    if (owner) Field("rent", "Rent (KES)", plain(b.d("rent")), needed = false) else null,
-    if (owner) Field("rent_every", "Rent is paid", b.s("rent_every", "WEEK"), options = EVERY) else null),
-    "Save", about = if (owner) null else rentText(b.d("rent"), b.s("rent_every")), save = save)
+private val HOURS = listOf("24" to "24 hours", "48" to "48 hours")
+private val PAY = listOf("" to "M-Pesa or later", "CASH" to "Cash now")
 
+/** The box and its ice go out as one thing: one save, one order. */
+internal fun placeForm(o: JSONObject, b: JSONObject, owner: Boolean, save: suspend (JSONObject) -> Unit): Form {
+    val ready = o.obj("freezer").i("bags")
+    val price = o.d("price") ?: 0.0
+    return Form("Send out ${b.s("name")} with ice", listOfNotNull(
+        Field("place", "Name of the place", number = false, hint = "Like Kilimani Wines & Spirits"),
+        Field("phone", "Phone they pay M-Pesa with"),
+        Field("bags", "1 kg bags in the box", minOf(ready, b.i("bags_fit")).coerceAtLeast(0).toString(), hint = "$ready ready in the freezer, the box holds ${b.i("bags_fit")}"),
+        Field("hours", "Box comes back after", "24", options = HOURS),
+        if (owner) Field("rent", "Rent (KES)", plain(b.d("rent")), needed = false) else null,
+        if (owner) Field("rent_every", "Rent is paid", b.s("rent_every", "DAY"), options = EVERY) else null,
+        Field("paid", "How they pay", "", options = PAY)),
+        "Send it out", about = if (owner) null else rentText(b.d("rent"), b.s("rent_every")), save = save,
+        live = { v ->
+            val bags = v["bags"]?.toIntOrNull() ?: 0
+            val rent = rentAhead(v["rent"]?.toDoubleOrNull() ?: b.d("rent") ?: 0.0, v["rent_every"] ?: b.s("rent_every", "DAY"), v["hours"]?.toIntOrNull() ?: 24)
+            if (bags <= 0) "Type the bags that go in the box" else iceWater(bags.toDouble()) + "\n" + dropTotal(bags, price, rent)
+        })
+}
+
+/** More ice in a box that is out: what is still inside + what is added = what is in the box now; only the added bags are paid. */
 internal fun dropForm(o: JSONObject, box: JSONObject, at: JSONObject, save: suspend (JSONObject) -> Unit): Form {
     val ready = o.obj("freezer").i("bags")
+    val fit = box.i("bags_fit")
+    val had = at.i("in_box")
     val due = at.obj("rent_due").d("due") ?: 0.0
-    return Form("Leave ice at ${at.s("place")}", listOfNotNull(
-        Field("bags_left", "Bags still in the box", hint = "What they have not sold yet", needed = false),
-        Field("bags", "1 kg bags you are leaving", minOf(ready, box.i("bags_fit")).coerceAtLeast(0).toString()),
-        if (due >= 1) Field("rent", "Rent to charge now (KES)", plain(due), needed = false) else null,
-        Field("paid", "How they pay", "", options = listOf("" to "M-Pesa or later", "CASH" to "Cash now"))),
-        "Save", about = "$ready bags ready in the freezer. ${box.s("name")} holds ${box.i("bags_fit")}.", save = save,
-        live = { v -> dropTotal(v["bags"]?.toIntOrNull() ?: 0, o.d("price") ?: 0.0, v["rent"]?.toDoubleOrNull() ?: 0.0) })
+    fun add(left: Int) = minOf(ready, fit - left).coerceAtLeast(0)
+    return Form("Add ice at ${at.s("place")}", listOfNotNull(
+        if (had > 0) Field("bags_left", "Bags still in the box", hint = "You left $had last time") else null,
+        Field("bags", "Bags you are adding", if (had > 0) "" else add(0).toString(), hint = "$ready ready in the freezer"),
+        Field("hours", "Box comes back after", "${at.i("return_hours", 24)}", options = HOURS),
+        if (due >= 1) Field("rent", "Rent not charged yet (KES)", plain(due), needed = false) else null,
+        Field("paid", "How they pay", "", options = PAY)),
+        "Save", save = save,
+        follow = { key, v -> if (key == "bags_left") v[key]?.toIntOrNull()?.let { mapOf("bags" to add(it).toString()) } ?: emptyMap() else emptyMap() },
+        live = { v ->
+            val left = v["bags_left"]?.toIntOrNull() ?: 0
+            val bags = v["bags"]?.toIntOrNull()
+            if (bags == null) "Count the bags still in the box first"
+            else (if (had > 0) "$left left + $bags new = ${left + bags} bags in the box" else "$bags bags in the box") +
+                "\nTo pay: " + dropTotal(bags, o.d("price") ?: 0.0, v["rent"]?.toDoubleOrNull() ?: 0.0)
+        })
+}
+
+internal fun takeBackForm(at: JSONObject, save: suspend (JSONObject) -> Unit): Form {
+    val due = at.obj("rent_due").d("due") ?: 0.0
+    return Form("Take the box back from ${at.s("place")}", if (due < 1) emptyList() else listOf(
+        Field("rent", "Rent not charged yet (KES)", plain(due), hint = "They kept the box longer. Type 0 to let it go.", needed = false),
+        Field("paid", "How they pay", "", options = PAY)),
+        "The box is back", about = "What they still owe stays on their orders.", save = save)
 }
 
 /** One box at one place: money, every delivery, take the box back. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaceSheet(api: Api, base: String, id: String, onChanged: () -> Unit, onDismiss: () -> Unit) {
+private fun PlaceSheet(api: Api, base: String, id: String, onChanged: () -> Unit, onClose: (JSONObject?) -> Unit) {
     val res = rememberResource(api, "$base/places/$id")
-    var back by remember { mutableStateOf(false) }
     var wrong by remember { mutableStateOf<JSONObject?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = AjiriwaColors.Surface) { PlaceDetail(res, onBack = { back = true }, onUndo = { wrong = it }) }
-    if (back) Ask("Take the box back?", "The box is with you again. What they owe stays on their orders.", yes = "Take it back",
-        onYes = { api.post("$base/places/$id/return"); onChanged(); onDismiss() }) { back = false }
+    ModalBottomSheet(onDismissRequest = { onClose(null) }, containerColor = AjiriwaColors.Surface) { PlaceDetail(res, onBack = { onClose(res.data) }, onUndo = { wrong = it }) }
     wrong?.let { w ->
         Ask("Undo this delivery?", "${w.i("bags")} bags go back to the freezer and the order is cancelled.", yes = "Undo it",
             onYes = { api.delete("$base/drops/${w.s("id")}"); res.reload(); onChanged() }) { wrong = null }
@@ -294,18 +413,21 @@ internal fun PlaceDetail(res: Resource, onBack: () -> Unit = {}, onUndo: (JSONOb
         Text(p.s("place"), style = MaterialTheme.typography.titleLarge, color = AjiriwaColors.TextPrimary)
         Text("${p.s("phone")} · since ${Fmt.day(p.s("out_at"))}", style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
         Spacer(Modifier.height(Space.sm))
-        KeyValue("Bags sent", "${t.i("bags")} (${n(t.d("kg"))} kg, ${t.i("bags")} packing bags)")
+        KeyValue("Bags sent", "${t.i("bags")}")
+        Text(iceWater(t.d("kg")), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+        if (p.s("returned_at").isNotBlank()) KeyValue("Box came back", whenText(p.s("returned_at")))
+        else if (p.s("due_back_at").isNotBlank()) KeyValue(if (p.b("late")) "Was due back" else "Box back by", whenText(p.s("due_back_at")), valueColor = if (p.b("late")) AjiriwaColors.Danger else AjiriwaColors.TextPrimary)
         KeyValue("Ice and rent charged", Fmt.kes(t.d("amount")))
         paidLine(t).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary) }
-        KeyValue(rentText(p.d("rent"), p.s("rent_every")), p.obj("rent_due").d("due")?.takeIf { it >= 1 }?.let { "${Fmt.kes(it)} to charge" } ?: "up to date")
+        KeyValue(rentText(p.d("rent"), p.s("rent_every")), p.obj("rent_due").d("due")?.takeIf { it >= 1 }?.let { "${Fmt.kes(it)} not charged yet" } ?: "up to date")
         SectionHeader("Deliveries", subtitle = if (p.arr("drops").isEmpty()) "None yet" else null)
         p.arr("drops").forEach { d ->
             val open = (d.d("unlinked") ?: 0.0) >= 1
             Row(Modifier.fillMaxWidth().padding(vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(listOfNotNull("${d.i("bags")} bags".takeIf { d.i("bags") > 0 }, (d.d("rent") ?: 0.0).takeIf { it > 0 }?.let { "rent ${Fmt.kes(it)}" }).joinToString(" + "),
+                    Text(listOfNotNull("${d.i("bags")} bags added".takeIf { d.i("bags") > 0 }, (d.d("rent") ?: 0.0).takeIf { it > 0 }?.let { "rent ${Fmt.kes(it)}" }).joinToString(" + "),
                         style = MaterialTheme.typography.bodyMedium, color = AjiriwaColors.TextPrimary)
-                    Text(listOfNotNull(Fmt.dateTime(d.s("at")), d.d("bags_left")?.let { "${n(it)} were left" }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
+                    Text(listOfNotNull(Fmt.dateTime(d.s("at")), d.d("bags_left")?.let { "${n(it)} still inside" }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(Fmt.kes(d.d("amount")), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = AjiriwaColors.TextPrimary)
@@ -372,11 +494,18 @@ internal fun FormBody(f: Form, onDone: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     x.options.forEach { (k, l) -> FilterChip(selected = values[x.key] == k, onClick = { values[x.key] = k }, label = { Text(l) }, modifier = Modifier.heightIn(min = 40.dp)) }
                 }
-            } else OutlinedTextField(values[x.key].orEmpty(), { v -> values[x.key] = if (x.number) cleanNumber(v, x.decimals) else v; anyway = false },
+            } else OutlinedTextField(values[x.key].orEmpty(), { v ->
+                values[x.key] = if (x.number) cleanNumber(v, x.decimals) else v; anyway = false
+                f.follow?.invoke(x.key, values)?.let { values.putAll(it) }
+            },
                 label = { Text(x.label) }, supportingText = x.hint?.let { { Text(it) } }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = when { !x.number -> KeyboardType.Text; x.decimals -> KeyboardType.Decimal; else -> KeyboardType.Number }))
         }
-        f.live?.invoke(values)?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.TextPrimary) }
+        f.live?.invoke(values)?.let {
+            Surface(color = AjiriwaColors.PrimaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                Text(it, Modifier.padding(Space.md), style = MaterialTheme.typography.titleSmall, color = AjiriwaColors.OnPrimaryContainer)
+            }
+        }
         error?.let { Banner(it, tone = if (anyway) Tone.Warn else Tone.Bad) }
         PrimaryButton(if (anyway) "Save anyway" else f.button, busy = busy, enabled = f.fields.all { !it.needed || it.options.isNotEmpty() || values[it.key].orEmpty().isNotBlank() }, onClick = {
             busy = true; error = null

@@ -232,9 +232,19 @@ private fun IceCard(i: JSONObject, open: () -> Unit) = AppCard {
     (i.d("litres") ?: 0.0).takeIf { it > 0 }?.let { KeyValue("Water frozen", Fmt.litres(it)) }
     (i.d("kg") ?: 0.0).takeIf { it > 0 }?.let { KeyValue("Ice made", "${num(it)} kg") }
     KeyValue("Bags sent in cooler boxes", num(i.d("bags_sent")))
+    (i.d("kg_sent") ?: 0.0).takeIf { it > 0 }?.let { Text(iceWater(it), style = MaterialTheme.typography.bodySmall, color = AjiriwaColors.TextSecondary) }
     (i.d("rent") ?: 0.0).takeIf { it > 0 }?.let { KeyValue("Box rent charged", Fmt.kes(it)) }
     (i.d("not_paid") ?: 0.0).takeIf { it > 0 }?.let { KeyValue("Ice and rent not paid yet", Fmt.kes(it), valueColor = AjiriwaColors.Warning) }
     KeyValue("Boxes at customers now", num(i.d("boxes_out")))
+    i.arr("boxes").forEach { b ->
+        RowDivider(0.dp)
+        val rent = (b.d("rent") ?: 0.0).takeIf { it > 0 }?.let { ", rent ${Fmt.kes(it)}" } ?: ""
+        Line("${b.s("place")} (${b.s("box")})", "${b.i("bags")} bags, ${num(b.d("kg"))} kg = ${num(b.d("litres"))} L$rent\n" + when {
+            b.s("returned_at").isNotBlank() -> "Box came back ${whenText(b.s("returned_at"))}"
+            b.b("late") -> "LATE: was due back ${whenText(b.s("due_back_at"))}"
+            else -> "Box back by ${whenText(b.s("due_back_at"))}"
+        }, Fmt.kes(b.d("amount")), if ((b.d("not_paid") ?: 0.0) >= 1) "${num(b.d("not_paid"))} not paid" else "Paid")
+    }
 }
 
 @Composable

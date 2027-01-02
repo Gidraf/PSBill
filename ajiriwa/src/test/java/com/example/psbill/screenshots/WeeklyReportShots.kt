@@ -2,6 +2,8 @@ package com.example.psbill.screenshots
 
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
 import com.example.psbill.core.Api
 import com.example.psbill.core.rememberResource
 import com.example.psbill.ui.screens.*
@@ -35,15 +37,22 @@ class WeeklyReportShots {
     @Config(sdk = [34], qualifiers = "w360dp-h740dp-xxhdpi")
     @Test fun small() { report("day_report.json"); rule.shoot("98-day-report-small") { ReportsScreen(ctx()) } }
 
-    @Config(sdk = [34], qualifiers = "w360dp-h2000dp-xhdpi")
+    @Config(sdk = [34], qualifiers = "w360dp-h2400dp-xhdpi")
     @Test fun ice() = rule.shoot("100-ice") { IceScreen(ctx()) }
     @Config(sdk = [34], qualifiers = "w360dp-h740dp-xxhdpi")
     @Test fun iceStart() { Fixtures.first("/api/v1/ice/p1", """{"set_up":false}"""); rule.shoot("101-ice-start") { IceScreen(ctx()) } }
     @Config(sdk = [34], qualifiers = "w360dp-h740dp-xxhdpi")
-    @Test fun iceDelivery() = rule.shoot("102-ice-delivery") {
-        val o = JSONObject(file("ice.json")); val box = o.getJSONArray("boxes").getJSONObject(1)
+    @Test fun iceDelivery() = rule.shots({
+        val o = JSONObject(file("ice.json")); val box = o.getJSONArray("boxes").getJSONObject(0)
         Surface(color = AjiriwaColors.Surface) { FormBody(dropForm(o, box, box.getJSONObject("at")) {}) {} }
+    }) { rule.onNodeWithText("Bags still in the box").performTextInput("3"); snap("102-ice-delivery") }
+    @Config(sdk = [34], qualifiers = "w360dp-h900dp-xxhdpi")
+    @Test fun iceSendOut() = rule.shoot("104-ice-send-out") {
+        val o = JSONObject(file("ice.json"))
+        Surface(color = AjiriwaColors.Surface) { FormBody(placeForm(o, o.getJSONArray("boxes").getJSONObject(2), owner = false) {}) {} }
     }
+    @Config(sdk = [34], qualifiers = "w360dp-h740dp-xxhdpi")
+    @Test fun iceSmall() = rule.shoot("105-ice-small-attendant") { IceScreen(ctx(owner = false)) }
     @Config(sdk = [34], qualifiers = "w360dp-h740dp-xxhdpi")
     @Test fun icePlace() = rule.shoot("103-ice-place") {
         Surface(color = AjiriwaColors.Surface) { PlaceDetail(rememberResource(Api(ctx()), "/api/v1/ice/p1/places/x")) }

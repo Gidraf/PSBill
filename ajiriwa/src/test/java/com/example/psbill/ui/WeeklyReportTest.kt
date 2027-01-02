@@ -72,7 +72,7 @@ class WeeklyReportTest {
         }
         val w = week.getJSONObject("water")
         assertEquals(w.getDouble("closing"), waterSteps(w).dropLast(1).sumOf { it.second }, 0.11)
-        assertEquals(-95.0, waterSteps(w).first { it.first == "Frozen into ice" }.second, 0.01)
+        assertEquals(-75.0, waterSteps(w).first { it.first == "Frozen into ice" }.second, 0.01)
     }
 
     @Test fun `packed sales say how they were paid, an older server says nothing`() {

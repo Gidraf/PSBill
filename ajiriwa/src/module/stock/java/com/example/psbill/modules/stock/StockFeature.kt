@@ -218,6 +218,7 @@ object StockFeature : FeatureModule() {
             }
             when (tab) {
                 0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (ctx.isWater) item(key = "ice_plan") { com.example.psbill.ui.screens.IcePlanHint(ctx) }
                     // meter reading first (owner 2026-11-26), then the filter turn, then the tanks
                     item(key = "today_meter") {
                         TodayMeterCard(api, reload) { _ -> com.example.psbill.core.OpenRequests.meter.value = true }
