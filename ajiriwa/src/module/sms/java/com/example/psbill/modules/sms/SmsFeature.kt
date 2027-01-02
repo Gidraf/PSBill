@@ -79,15 +79,18 @@ object SmsFeature : FeatureModule() {
     override fun SessionEffects(ctx: ModuleContext) {
         val context = LocalContext.current
         val prompt = rememberSmsPermissionPrompt()
-        LaunchedEffect(ctx.partnerId) {
-            prompt()
-            startEngine(context)
+        val use = com.example.psbill.core.AppFeatures.now
+        LaunchedEffect(ctx.partnerId, use.sms, use.contacts) {
+            com.example.psbill.core.AppFeatures.awaitKnown(context, ctx.partnerId)
+            val now = com.example.psbill.core.AppFeatures.now
+            if (now.sms || now.contacts) prompt()
+            if (now.sms) startEngine(context) else onLogout(context)     // off: the SMS engine stops
         }
     }
 
     @Composable
     override fun TopBarAction(ctx: ModuleContext) {
-        if (!ctx.canSendSms) return
+        if (!ctx.canSendSms || !com.example.psbill.core.AppFeatures.now.sms) return
         var open by remember { mutableStateOf(false) }
         IconButton(onClick = { open = true }) {
             Icon(Icons.Filled.Sms, "Send an SMS", tint = com.example.psbill.ui.theme.AjiriwaColors.Primary)
@@ -101,7 +104,7 @@ object SmsFeature : FeatureModule() {
 
     fun startEngine(context: Context) {
         val canSend = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
-        if (!canSend) {
+        if (!canSend || !com.example.psbill.core.AppFeatures.now.sms) {
             Log.w("SmsFeature", "SEND_SMS not granted yet; engine starts once permissions are granted")
             return
         }
@@ -131,8 +134,8 @@ object SmsFeature : FeatureModule() {
         val askRole: () -> Unit = remember(context) { { requestSmsRole(context, roleLauncher) } }
         // explained first (PermissionExplainer.kt): what SMS / call log / contacts are for + a business-only phone
         val ask = com.example.psbill.ui.rememberExplainedPermissions { granted ->
-            if (Manifest.permission.SEND_SMS in granted ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+            if (com.example.psbill.core.AppFeatures.now.sms && (Manifest.permission.SEND_SMS in granted ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED)
             ) {
                 startEngine(context)
                 askRole()

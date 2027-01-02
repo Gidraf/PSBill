@@ -57,6 +57,7 @@ object OrdersFeature : FeatureModule() {
         val context = LocalContext.current
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
         LaunchedEffect(ctx.partnerId) {
+            com.example.psbill.core.AppFeatures.awaitKnown(context, ctx.partnerId)
             // owner build: location is not in the manifest, so this asks for nothing
             val missing = com.example.psbill.core.AppVariant.onlyDeclared(context,
                 listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))

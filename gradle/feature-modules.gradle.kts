@@ -11,6 +11,10 @@
  *   extra["featureModules.variant"]    = "owner"                    // optional: written as CompiledModules.VARIANT
  *   extra["featureModules.exclude"]    = listOf("sms")              // optional: never compiled, whatever the selection
  *   extra["featureModules.extraManifests"] = listOf(file(...))      // optional: merged into the overlay too
+ *   extra["featureModules.limits"]     = mapOf("no_sms" to listOf("android.permission.READ_SMS", ".AllSmsReceiver"))
+ *                                                                   // optional: marks allowed in -P<app>.modules. Each
+ *                                                                   // takes these permissions / components out of the
+ *                                                                   // merged manifest (CVPAP app_builds.LIMITS)
  *
  * Selection (first match wins):
  *   1. -P<app>.modules=sms,orders       exact list, e.g. for CI
@@ -43,9 +47,15 @@ val fmExclude = (if (extra.has("featureModules.exclude")) extra["featureModules.
 @Suppress("UNCHECKED_CAST")
 val fmExtraManifests = (if (extra.has("featureModules.extraManifests")) extra["featureModules.extraManifests"] as List<File>? else null).orEmpty()
 
+@Suppress("UNCHECKED_CAST")
+val fmLimitMap = (if (extra.has("featureModules.limits")) extra["featureModules.limits"] as Map<String, List<String>>? else null).orEmpty()
+
 // ── 1. Resolve the selection ─────────────────────────────────────────────────
 val propsFile = rootProject.file("modules.properties")
-val cliList = (findProperty("$fmApp.modules") as String?)?.trim()
+val cliAll = (findProperty("$fmApp.modules") as String?)?.trim()
+val fmLimits: List<String> = cliAll.orEmpty().split(',').map { it.trim() }.filter { it in fmLimitMap }
+val fmDrop: Set<String> = fmLimits.flatMap { fmLimitMap.getValue(it) }.toSet()
+val cliList = cliAll?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() && it !in fmLimitMap }?.joinToString(",")
 
 val fmSelected: List<String> = if (!cliList.isNullOrEmpty()) {
     val wanted = cliList.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -96,6 +106,9 @@ val registry = buildString {
     appendLine("    /** Every module compiled into this build. */")
     appendLine("    val keys: Set<String> = setOf(${fmEnabled.joinToString { "\"$it\"" }})")
     appendLine()
+    appendLine("    /** What this build leaves out on purpose (no_sms, no_contacts, no_location); see AppFeatures. */")
+    appendLine("    val limits: Set<String> = setOf(${fmLimits.joinToString { "\"$it\"" }})")
+    appendLine()
     appendLine("    /** Feature modules (in src/module/<slug>) compiled into this build. */")
     appendLine("    val features: List<$fmBaseClass> = listOf(")
     featureModules.forEach { appendLine("        $fmFeaturePkg.$it.${pascal(it)}Feature,") }
@@ -112,7 +125,7 @@ val fragments = featureModules.map { project.file("src/module/$it/AndroidManifes
     fmExtraManifests.filter { it.exists() }
 val overlay = File(genRoot, "AndroidManifest.xml")
 var manifestText: String? = null
-if (fragments.isNotEmpty()) {
+if (fragments.isNotEmpty() || fmDrop.isNotEmpty()) {
     val dbf = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
     val out = dbf.newDocumentBuilder().newDocument()
     val androidNs = "http://schemas.android.com/apk/res/android"
@@ -122,17 +135,25 @@ if (fragments.isNotEmpty()) {
     root.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:tools", toolsNs)
     out.appendChild(root)
     val app = out.createElement("application")
+    fun dropped(n: org.w3c.dom.Node) = (n as org.w3c.dom.Element).getAttributeNS(androidNs, "name") in fmDrop
+    // a library could still add the permission: take it out of the final merge too
+    fmDrop.filter { it.startsWith("android.permission.") }.forEach { name ->
+        root.appendChild(out.createElement("uses-permission").apply {
+            setAttributeNS(androidNs, "android:name", name)
+            setAttributeNS(toolsNs, "tools:node", "remove")
+        })
+    }
     fragments.forEach { f ->
         val doc = dbf.newDocumentBuilder().parse(f)
         val kids = doc.documentElement.childNodes
         for (i in 0 until kids.length) {
             val n = kids.item(i)
-            if (n.nodeType != org.w3c.dom.Node.ELEMENT_NODE) continue
+            if (n.nodeType != org.w3c.dom.Node.ELEMENT_NODE || dropped(n)) continue
             if (n.nodeName == "application") {
                 val appKids = n.childNodes
                 for (j in 0 until appKids.length) {
                     val c = appKids.item(j)
-                    if (c.nodeType == org.w3c.dom.Node.ELEMENT_NODE) app.appendChild(out.importNode(c, true))
+                    if (c.nodeType == org.w3c.dom.Node.ELEMENT_NODE && !dropped(c)) app.appendChild(out.importNode(c, true))
                 }
             } else {
                 root.appendChild(out.importNode(n, true))

@@ -117,7 +117,7 @@ internal fun OrderDetailDialog(base: String, headers: () -> Headers, partnerId: 
                 val notes = (order.optString("notes").takeIf { it.isNotBlank() && it != "null" } ?: meta?.optString("notes"))
                     ?.takeIf { it.isNotBlank() && it != "null" && it != "Manual Order" }
                 if (notes != null) Text(notes, color = AjiriwaColors.TextSecondary, fontSize = 14.sp)
-                order.optJSONObject("location_details")?.let { loc ->
+                if (com.example.psbill.core.AppFeatures.now.location) order.optJSONObject("location_details")?.let { loc ->
                     val lat = loc.optDouble("lat", 0.0).takeIf { !it.isNaN() } ?: 0.0
                     val lng = loc.optDouble("lng", 0.0).takeIf { !it.isNaN() } ?: 0.0
                     val name = listOf("name", "address").map { loc.optString(it) }.firstOrNull { it.isNotBlank() && it != "null" } ?: "Map pin"
@@ -148,9 +148,9 @@ internal fun OrderDetailDialog(base: String, headers: () -> Headers, partnerId: 
                     if (status.uppercase() == "PENDING") MoreButton("Mark processing") { act.processing(method, code, details) }
                     if (!hasRealCustomer(phone)) MoreButton("Link to a saved contact", act.link)
                     if (open) MoreButton("Change delivery time") { act.manage(2) }
-                    MoreButton(if (tracking) "Hide delivery map" else "Track this delivery") { tracking = !tracking }
-                    if (tracking) OrderTrackingMap(base, headers, id, height = 220)
-                    MoreButton("Send receipt by SMS", act.smsReceipt)
+                    if (com.example.psbill.core.AppFeatures.now.location) MoreButton(if (tracking) "Hide delivery map" else "Track this delivery") { tracking = !tracking }
+                    if (tracking && com.example.psbill.core.AppFeatures.now.location) OrderTrackingMap(base, headers, id, height = 220)
+                    if (com.example.psbill.core.AppFeatures.now.sms) MoreButton("Send receipt by SMS", act.smsReceipt)
                     MoreButton("Print receipt") {
                         com.example.psbill.core.AndroidPrintHelper.printOrderReceipt(context = context, orderId = id, customer = customer,
                             amount = amount, status = status, paymentMethod = method, mpesaCode = code)
@@ -193,7 +193,8 @@ private fun PaymentChoice(base: String, headers: () -> Headers, partnerId: Strin
     // shows the M-Pesa messages the attendant phones uploaded to the server instead.
     val options by produceState(initialValue = emptyList<MpesaOption>(), amount, phone) {
         value = withContext(Dispatchers.IO) {
-            if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+            if (!com.example.psbill.core.AppFeatures.now.sms) emptyList()      // typed by hand: no messages to pick from
+            else if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
                 fetchDeviceMpesaSms(context, amount, phone)
             else fetchServerMpesa(com.example.psbill.core.ActivityLog.client, base, headers(), partnerId, amount, phone)
         }

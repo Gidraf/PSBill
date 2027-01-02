@@ -275,6 +275,7 @@ class MainActivity : ComponentActivity() {
         val savedPrinterIp = prefs.getString("printer_ip", "") ?: ""
 
         com.example.psbill.core.ActivityLog.init(this)
+        com.example.psbill.core.AppFeatures.load(this)
         com.example.psbill.core.AppUpdater.restore(this)
         com.example.psbill.ui.theme.ThemePrefs.load(this)
         com.example.psbill.ui.theme.BrandPrefs.load(this)

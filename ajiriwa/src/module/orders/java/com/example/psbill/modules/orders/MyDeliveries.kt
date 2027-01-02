@@ -122,7 +122,7 @@ fun MyDeliveries(ctx: ModuleContext) {
                 }
                 if (what.isNotBlank()) Text(what, fontSize = 12.sp, color = AjiriwaColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 var mapOpen by remember(id) { mutableStateOf(false) }
-                TextButton(onClick = { mapOpen = !mapOpen }, contentPadding = PaddingValues(0.dp)) {
+                if (com.example.psbill.core.AppFeatures.now.location) TextButton(onClick = { mapOpen = !mapOpen }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (mapOpen) "Hide map" else "Track on the map", fontSize = 12.sp)
                 }
                 if (mapOpen) com.example.psbill.ui.screens.OrderTrackingMap(ctx.baseUrl, { ctx.headers() }, id, height = 220)
@@ -179,7 +179,7 @@ fun MyDeliveries(ctx: ModuleContext) {
             if (riderOpen) com.example.psbill.ui.screens.OrderManageDialog(ctx.baseUrl, { ctx.headers() }, o,
                 onClose = { riderOpen = false }, onChanged = { reload++ }, startTab = 4)
             // tap a delivery: only its own route on the map
-            if (mapOpen) com.example.psbill.ui.screens.OrderTrackingMap(ctx.baseUrl, { ctx.headers() }, o.optString("id"),
+            if (mapOpen && com.example.psbill.core.AppFeatures.now.location) com.example.psbill.ui.screens.OrderTrackingMap(ctx.baseUrl, { ctx.headers() }, o.optString("id"),
                 Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), height = 200)
             }
         }

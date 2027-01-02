@@ -65,7 +65,7 @@ fun OrderWhereSection(base: String, headers: () -> Headers, partnerId: String, o
     val house = l.optJSONObject("house")
     val saved = l.optJSONObject("saved")
     val del = l.optJSONObject("delivery")
-    val pins = buildList {
+    val pins = if (!com.example.psbill.core.AppFeatures.now.location) emptyList() else buildList {
         house?.let { add(MapPin(it.optDouble("lat"), it.optDouble("lng"),
             if (it.optBoolean("sure")) "House (learned)" else "House - a guess (${it.optInt("confidence")}%)",
             if (it.optBoolean("sure")) AjiriwaColors.Success else AjiriwaColors.Warning, big = true)) }

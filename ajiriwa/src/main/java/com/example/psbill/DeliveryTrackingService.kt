@@ -127,6 +127,7 @@ class DeliveryTrackingService : Service() {
         ActivityLog.init(this)
         runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(netCallback) }
         createNotificationChannel()
+        com.example.psbill.core.AppFeatures.load(this)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         locationCallback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
@@ -266,6 +267,7 @@ class DeliveryTrackingService : Service() {
     private fun statusText(): String = when {
         activeOrderId != null -> "Delivering order #${activeOrderId?.takeLast(6)?.uppercase()}"
         isTrackingPaused -> "Location paused"
+        !com.example.psbill.core.AppFeatures.now.location -> "Syncing"
         !hasLocationPermission() -> "Syncing · location permission needed"
         !DeviceAgent.trackingEnabled(this) -> "Syncing · tracking off"
         else -> "Tracking & syncing"

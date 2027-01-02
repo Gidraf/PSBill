@@ -31,15 +31,17 @@ object AppVariant {
         info.requestedPermissions?.toSet().orEmpty()
     }.getOrDefault(emptySet()).also { if (it.isNotEmpty()) cache = it }
 
-    fun declared(context: Context, permission: String): Boolean = permission in requested(context)
+    fun declared(context: Context, permission: String): Boolean =
+        permission in requested(context) && AppFeatures.allows(AppFeatures.now, permission)
 
     fun onlyDeclared(context: Context, permissions: Collection<String>): List<String> {
         val have = requested(context)
         // empty = could not read the package: keep the old behaviour (ask) rather than ask nothing
-        return if (have.isEmpty()) permissions.toList() else permissions.filter { it in have }
+        return (if (have.isEmpty()) permissions.toList() else permissions.filter { it in have })
+            .filter { AppFeatures.allows(AppFeatures.now, it) }     // what the business switched off is never asked for
     }
 
-    /** This APK can use location at all (attendant builds). */
+    /** This APK can use location (attendant builds) and the business has it on. */
     fun canUseLocation(context: Context): Boolean =
         declared(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ||
             declared(context, android.Manifest.permission.ACCESS_COARSE_LOCATION)

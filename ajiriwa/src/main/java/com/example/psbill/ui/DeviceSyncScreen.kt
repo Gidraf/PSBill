@@ -155,6 +155,7 @@ fun DeviceAgentEffects(ctx: ModuleContext) {
     LaunchedEffect(ctx.partnerId) {
         if (ctx.partnerId.isBlank()) return@LaunchedEffect
         DeviceAgent.start(context)
+        com.example.psbill.core.AppFeatures.awaitKnown(context, ctx.partnerId)
         val want = buildList {
             // owner build (personal phone): not in the manifest, never asked
             if (com.example.psbill.core.AppVariant.canUseLocation(context)) {
@@ -175,7 +176,7 @@ fun DeviceSyncScreen(ctx: ModuleContext) {
     var tab by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = tab, containerColor = AjiriwaColors.Canvas, contentColor = AjiriwaColors.Primary, edgePadding = 8.dp) {
-            listOf("This phone", "All phones", "Synced data", "Movement").forEachIndexed { i, t ->
+            listOfNotNull("This phone", "All phones", "Synced data", if (com.example.psbill.core.AppFeatures.now.location) "Movement" else null).forEachIndexed { i, t ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
             }
         }
@@ -183,7 +184,7 @@ fun DeviceSyncScreen(ctx: ModuleContext) {
             0 -> ThisPhone(ctx)
             1 -> AllPhones(ctx)
             2 -> SyncedData(ctx)
-            3 -> Movement(ctx)
+            3 -> if (com.example.psbill.core.AppFeatures.now.location) Movement(ctx) else ThisPhone(ctx)
         }
     }
 }
@@ -354,14 +355,23 @@ private fun ThisPhone(ctx: ModuleContext) {
                     "and routes come from your business phones.", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
             }
         }
-        if (!com.example.psbill.core.AppVariant.isOwner) item {
+        val use = com.example.psbill.core.AppFeatures.now
+        val off = listOfNotNull("SMS and M-Pesa messages".takeIf { !use.sms }, "contacts and calls".takeIf { !use.contacts }, "location".takeIf { !use.location })
+        if (!com.example.psbill.core.AppVariant.isOwner && off.isNotEmpty()) item {
+            Panel {
+                Text(if (use.basic) "Basic app" else "Switched off for this business", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
+                Text("This app does not use ${off.joinToString(", ")}. Add orders, payments and customers by hand. The owner can change " +
+                    "this in Settings > Your phone app.", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
+            }
+        }
+        if (!com.example.psbill.core.AppVariant.isOwner && !use.basic) item {
             Panel {
                 Text("What this phone syncs", color = AjiriwaColors.TextPrimary, fontWeight = FontWeight.Bold)
                 Text("Switch off anything personal. Changes apply on the web too.", color = AjiriwaColors.TextMuted, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
                 val streams = dev?.optJSONObject("streams")
                 val lastSync = dev?.optJSONObject("last_sync")
-                STREAM_LABELS.forEach { (k, label) ->
+                STREAM_LABELS.filterKeys { k -> when (k) { "sms", "mpesa" -> use.sms; "calls", "contacts" -> use.contacts; "location" -> use.location; else -> true } }.forEach { (k, label) ->
                     val on = streams?.optBoolean(k, true) ?: DeviceAgent.streamEnabled(context, k)
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -375,9 +385,9 @@ private fun ThisPhone(ctx: ModuleContext) {
                         Switch(checked = on, onCheckedChange = { v -> patch(JSONObject().put("streams", JSONObject().put(k, v))) })
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = AjiriwaColors.Border)
+                if (use.location) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = AjiriwaColors.Border)
                 val tracking = dev?.optBoolean("tracking_enabled", true) ?: DeviceAgent.trackingEnabled(context)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (use.location) Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Track movement all day", color = AjiriwaColors.TextPrimary, fontSize = 14.sp)
                         Text("Distance per hour / day / week… on the web and in Movement", color = AjiriwaColors.TextMuted, fontSize = 12.sp)

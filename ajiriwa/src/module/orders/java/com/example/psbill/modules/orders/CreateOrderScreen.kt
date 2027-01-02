@@ -316,16 +316,17 @@ private fun NewCustomerDialog(base: String, headers: () -> Headers, partnerId: S
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
-                OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Phone, e.g. 0712 345 678") },
+                OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Phone (optional), e.g. 0712 345 678") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone))
                 problem?.let { Text(it, color = AjiriwaColors.Danger, fontSize = 13.sp) }
             }
         },
         confirmButton = {
-            Button(enabled = !busy && phone.count { it.isDigit() } >= 9, onClick = {
+            Button(enabled = !busy && (if (phone.isBlank()) name.isNotBlank() else phone.count { it.isDigit() } >= 9), onClick = {
                 busy = true; problem = null
                 val pid = partnerId.ifBlank { com.example.psbill.core.DeviceIdentity.partnerId(context) }
-                val body = JSONObject().put("phone", phone.trim())
+                val body = JSONObject()
+                if (phone.isNotBlank()) body.put("phone", phone.trim())
                 if (name.isNotBlank()) body.put("name", name.trim()).put("full_name", name.trim())
                 orderCall(base, headers(), "/api/v1/customers/$pid/profiles", "POST", body) { ok, text, code ->
                     busy = false

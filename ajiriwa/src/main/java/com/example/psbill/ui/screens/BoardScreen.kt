@@ -43,9 +43,10 @@ fun BoardScreen(ctx: ModuleContext) {
     var date by rememberSaveable { mutableStateOf(Fmt.today()) }
     val past = date != Fmt.today()
     val tabs = buildList {
-        add("customers" to "Customers"); add("mine" to "My deliveries"); add("routes" to "Routes")
+        add("customers" to "Customers"); add("mine" to "My deliveries")
+        if (com.example.psbill.core.AppFeatures.now.location) add("routes" to "Routes")
         if (!past) { add("sales" to "Sales"); add("week" to "Week") }
-        add("calls" to "Calls")
+        if (com.example.psbill.core.AppFeatures.now.contacts) add("calls" to "Calls")
         if (ctx.isOwner) { add("model" to "Predictions"); add("meters" to "Meter readings") }
     }
     if (tabs.none { it.first == tab }) tab = "customers"

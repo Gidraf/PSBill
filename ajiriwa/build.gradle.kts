@@ -32,7 +32,20 @@ if (appVariant !in listOf("attendant", "owner")) throw GradleException("ajiriwa.
 val ownerExcludedModules = listOf("sms")   // phone SMS gateway, M-Pesa capture, call log, contacts sync
 extra["featureModules.variant"] = appVariant
 if (appVariant == "owner") extra["featureModules.exclude"] = ownerExcludedModules
-extra["featureModules.extraManifests"] = listOf(file("src/$appVariant/AndroidManifest.xml"))
+// ── What the business switched off (CVPAP phone_features; -Pajiriwa.modules=...,no_sms,no_contacts,no_location) ──
+// The permission is not in the APK at all, so Android never asks. Both SMS and contacts off = CVPAP leaves the sms
+// module out too. READ_PHONE_STATE picks the SIM for sending SMS, so it goes only with the call log AND SMS off.
+val limitMap = mapOf(
+    "no_sms" to listOf("READ_SMS", "RECEIVE_SMS", "SEND_SMS", "WRITE_SMS", "RECEIVE_MMS", "RECEIVE_WAP_PUSH").map { "android.permission.$it" } +
+        listOf(".ComposeSmsActivity", ".HeadlessSmsSendService", ".AllSmsReceiver", ".MmsReceiver", ".SmsDispatcherService"),
+    "no_contacts" to listOf("READ_CONTACTS", "WRITE_CONTACTS", "READ_CALL_LOG", "WRITE_CALL_LOG").map { "android.permission.$it" },
+    "no_location" to listOf("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE_LOCATION").map { "android.permission.$it" },
+)
+extra["featureModules.limits"] = limitMap
+val askedLimits = (findProperty("ajiriwa.modules") as String?).orEmpty().split(',').map { it.trim() }.filter { it in limitMap }
+extra["featureModules.extraManifests"] = listOf(file("src/$appVariant/AndroidManifest.xml")) +
+    (if (appVariant != "owner" && "no_location" in askedLimits) listOf(file("src/no_location/AndroidManifest.xml")) else emptyList())
 apply(from = rootProject.file("gradle/feature-modules.gradle.kts"))
 
 @Suppress("UNCHECKED_CAST")
@@ -232,11 +245,15 @@ val ownerForbiddenPermissions = listOf(
     "MANAGE_EXTERNAL_STORAGE",
 ).map { "android.permission.$it" }
 
-if (appVariant == "owner") {
+// A limited build is checked the same way, for what it leaves out.
+val limitedPermissions = askedLimits.flatMap { limitMap.getValue(it) }.filter { it.startsWith("android.permission.") }
+if (appVariant == "owner" || limitedPermissions.isNotEmpty()) {
     androidComponents {
         onVariants { v ->
             val manifest = v.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
-            val forbidden = ownerForbiddenPermissions
+            val forbidden = if (appVariant == "owner") ownerForbiddenPermissions else limitedPermissions
+            val noLocation = "android.permission.ACCESS_FINE_LOCATION" in forbidden
+            val who = if (appVariant == "owner") "Owner build" else "Build with ${askedLimits.joinToString()}"
             val verify = tasks.register("verify${v.name.replaceFirstChar(Char::uppercaseChar)}OwnerPermissions") {
                 group = "verification"
                 description = "Fails when the owner APK's merged manifest asks for a sensitive permission."
@@ -245,9 +262,9 @@ if (appVariant == "owner") {
                     val text = manifest.get().asFile.readText()
                     val asked = Regex("<uses-permission[^>]*android:name=\"([^\"]+)\"").findAll(text).map { it.groupValues[1] }.toSet()
                     val found = forbidden.filter { it in asked } +
-                        if (Regex("foregroundServiceType=\"[^\"]*location").containsMatchIn(text)) listOf("location foreground service") else emptyList()
-                    if (found.isNotEmpty()) throw GradleException("Owner build must not ask for: ${found.joinToString()}")
-                    logger.lifecycle("[ajiriwa] owner ${v.name}: no sensitive permission in the merged manifest")
+                        if (noLocation && Regex("foregroundServiceType=\"[^\"]*location").containsMatchIn(text)) listOf("location foreground service") else emptyList()
+                    if (found.isNotEmpty()) throw GradleException("$who must not ask for: ${found.joinToString()}")
+                    logger.lifecycle("[ajiriwa] $who ${v.name}: none of its left-out permissions in the merged manifest")
                 }
             }
             tasks.matching { it.name == "assemble${v.name.replaceFirstChar(Char::uppercaseChar)}" }.configureEach { dependsOn(verify) }

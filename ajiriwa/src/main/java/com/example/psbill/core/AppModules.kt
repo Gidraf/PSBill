@@ -136,11 +136,12 @@ object AppModules {
     val attendantKeys = setOf("stock", "orders", "customers", "sms", "printing", "properties", "kiosk", "wifi", "apps", "board", "inbox", "equipment", "ice", "mail")
 
     /** [arcade] = [ArcadeGate.allowed]: without it no arcade screen is listed, whatever [allowed] holds. */
-    fun partnerVisible(allowed: Set<String>, canSendSms: Boolean, arcade: Boolean): List<NavModule> {
+    fun partnerVisible(allowed: Set<String>, canSendSms: Boolean, arcade: Boolean, use: AppFeatures.Use = AppFeatures.now): List<NavModule> {
         val navs = partnerNav.filter { nav ->
             nav.modules.isEmpty() || nav.modules.any { m -> allowed.contains(m) }
         }
-        return ArcadeGate.filterNav(navs.filter { arcade || !it.isArcade }, arcade) { it.key }
+        // SMS switched off by the business: no Messages screen (AppFeatures)
+        return ArcadeGate.filterNav(navs.filter { arcade || !it.isArcade }, arcade) { it.key }.filter { use.sms || it.key != "sms" }
     }
 
     fun iconForTitle(title: String): ImageVector = when {

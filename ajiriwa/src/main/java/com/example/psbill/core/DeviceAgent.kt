@@ -133,7 +133,7 @@ object DeviceAgent {
         CompiledModules.features.flatMap { it.syncStreams } + LocationOutbox.stream + ActivityLog.stream
 
     // ── settings pushed by the server ────────────────────────────────────────
-    private fun settings(context: Context): JSONObject =
+    internal fun settings(context: Context): JSONObject =
         runCatching { JSONObject(DeviceIdentity.prefs(context).getString("agent_settings", "{}") ?: "{}") }.getOrElse { JSONObject() }
 
     fun streamEnabled(context: Context, key: String): Boolean =
@@ -243,7 +243,7 @@ object DeviceAgent {
                     put("charging", it.isCharging)
                 }
                 put("network", network(context))
-                put("modules", JSONArray(CompiledModules.keys.toList()))
+                put("modules", JSONArray((CompiledModules.keys + CompiledModules.limits).toList()))
                 put("variant", AppVariant.name)   // owner | attendant: the server offers updates of the same kind
                 put("permissions", permissions(context))
                 // default SMS app, battery optimisation, background restriction ... (a change is also logged)
@@ -253,7 +253,11 @@ object DeviceAgent {
                 LocationOutbox.last(context)?.let { put("location", it) }
             }
             val r = PhoneApi.request(context, "/api/v1/mobile/heartbeat", body)
-            r.optJSONObject("settings")?.let { DeviceIdentity.prefs(context).edit().putString("agent_settings", it.toString()).apply() }
+            r.optJSONObject("settings")?.let {
+                DeviceIdentity.prefs(context).edit().putString("agent_settings", it.toString())
+                    .putString(AppFeatures.FOR, DeviceIdentity.partnerId(context)).apply()
+                AppFeatures.load(context)
+            }
             val alerts = r.optJSONArray("alerts")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
             _state.value = _state.value.copy(online = true, lastHeartbeatAt = System.currentTimeMillis(), lastError = null,
                 device = r.optJSONObject("device"), appUpdate = r.optJSONObject("app_update"), alerts = alerts)

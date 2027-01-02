@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into a business-phone build made without location (no_location): the phone agent only syncs. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service
+            android:name="com.example.psbill.DeliveryTrackingService"
+            android:foregroundServiceType="dataSync"
+            tools:replace="android:foregroundServiceType" />
+    </application>
+</manifest>

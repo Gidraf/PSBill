@@ -39,9 +39,6 @@ object Branches {
         }
     }
 
-    /** True only in a build that declares location (the attendant app). The owner app never asks for location. */
-    fun buildHasLocation(context: Context): Boolean = runCatching {
-        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
-        info.requestedPermissions?.contains(android.Manifest.permission.ACCESS_FINE_LOCATION) == true
-    }.getOrDefault(false)
+    /** True only in a build that declares location (the attendant app) for a business that has it switched on. */
+    fun buildHasLocation(context: Context): Boolean = AppVariant.canUseLocation(context)
 }

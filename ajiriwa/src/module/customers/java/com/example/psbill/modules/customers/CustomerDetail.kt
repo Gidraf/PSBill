@@ -72,7 +72,7 @@ internal fun CustomerDetail(ctx: ModuleContext, c: JSONObject, onEdit: () -> Uni
                     }
                     QuickAction(Icons.Filled.Sms, "Message", Modifier.weight(1f)) {
                         // our own Messages screen when it is in this build, else the phone's SMS app
-                        if (CompiledModules.featureKeys.contains("sms")) { OpenRequests.smsThread.value = phone to ""; ctx.navigateTo("sms") }
+                        if (CompiledModules.featureKeys.contains("sms") && com.example.psbill.core.AppFeatures.now.sms) { OpenRequests.smsThread.value = phone to ""; ctx.navigateTo("sms") }
                         else runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone"))) }
                     }
                     QuickAction(Icons.Filled.Chat, "WhatsApp", Modifier.weight(1f)) {
@@ -80,7 +80,7 @@ internal fun CustomerDetail(ctx: ModuleContext, c: JSONObject, onEdit: () -> Uni
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$d"))) }
                     }
                     val lat = c.s("location_lat"); val lng = c.s("location_lng")
-                    QuickAction(Icons.Filled.Directions, "Directions", Modifier.weight(1f), enabled = lat.isNotBlank() || insight.data.obj("location") != null) {
+                    if (com.example.psbill.core.AppFeatures.now.location) QuickAction(Icons.Filled.Directions, "Directions", Modifier.weight(1f), enabled = lat.isNotBlank() || insight.data.obj("location") != null) {
                         val l = insight.data.obj("location")
                         val (a, b) = if (lat.isNotBlank()) lat to lng else (l.d("lat")?.toString().orEmpty() to l.d("lng")?.toString().orEmpty())
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$a,$b"))) }
@@ -97,7 +97,7 @@ internal fun CustomerDetail(ctx: ModuleContext, c: JSONObject, onEdit: () -> Uni
                     val preds = d.arr("prediction")
                     if (preds.isNotEmpty()) item { NextCard(preds) }
                     d.obj("profile")?.let { p -> item { ProfileCard(p) } }
-                    d.obj("location")?.let { l -> item { HouseCard(l, name) } }
+                    if (com.example.psbill.core.AppFeatures.now.location) d.obj("location")?.let { l -> item { HouseCard(l, name) } }
                     if (d.obj("trend") == null && preds.isEmpty() && d.obj("profile") == null && d.obj("location") == null)
                         item { EmptyNote("Nothing learned yet", "After a few purchases we show how often they buy, the next day and their house.", Icons.Filled.Insights) }
                 }

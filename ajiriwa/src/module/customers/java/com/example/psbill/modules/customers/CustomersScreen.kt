@@ -273,6 +273,7 @@ private fun CustomerEditor(
     val context = LocalContext.current
     val isNew = customer == null
     var phone by remember { mutableStateOf(customer?.str("phone").orEmpty()) }
+    val hadNoPhone = remember { customer?.str("phone").isNullOrBlank() }      // known by name only: a number can be added
     var contactName by remember { mutableStateOf(customer?.str("contact_name").orEmpty()) }
     val fields = remember { mutableStateMapOf<String, String>().apply { PROFILE_KEYS.forEach { put(it, customer?.str(it).orEmpty()) } } }
     var lat by remember { mutableStateOf(customer?.str("location_lat").orEmpty()) }
@@ -288,6 +289,10 @@ private fun CustomerEditor(
     }
 
     fun queueOffline(reason: String?) {
+        if (phone.isBlank()) {      // the waiting list is kept by phone number: a name alone is saved online only
+            mainThread.post { saving = false; error = "No connection" + (reason?.let { " ($it)" } ?: "") + ". Try again when you are online." }
+            return
+        }
         CustomerOutbox.enqueue(context, phone, contactName, profileJson())
         CustomerOutbox.flushAsync(context)
         mainThread.post {
@@ -302,11 +307,13 @@ private fun CustomerEditor(
         val badGeo = (lat.isBlank() != lng.isBlank()) ||
             (lat.isNotBlank() && (lat.trim().toDoubleOrNull() == null || lng.trim().toDoubleOrNull() == null))
         if (badGeo) { error = "Latitude and longitude go together (numbers)."; return }
-        if (phone.filter { it.isDigit() }.length < 9) { error = "Enter the customer's phone number."; return }
+        val known = listOf(contactName, fields["first_name"].orEmpty(), fields["last_name"].orEmpty()).any { it.isNotBlank() }
+        if (phone.isBlank() && !known) { error = "Type the customer's name or phone number."; return }
+        if (phone.isNotBlank() && phone.filter { it.isDigit() }.length < 9) { error = "The phone number is not complete."; return }
         saving = true
         val body = profileJson().put("profile_updated_at", isoNow())
         if (contactName.isNotBlank()) body.put("name", contactName.trim())
-        if (isNew) body.put("phone", phone.trim())
+        if (phone.isNotBlank() && (isNew || hadNoPhone)) body.put("phone", phone.trim())
         val url = if (isNew) "$base/api/v1/customers/$partnerId/profiles"
         else "$base/api/v1/customers/$partnerId/profiles/${customer!!.str("id")}"
         val rb = body.toString().toRequestBody(JSON_MT)
@@ -366,7 +373,7 @@ private fun CustomerEditor(
             }
             error?.let { Text(it, color = AjiriwaColors.Danger, fontSize = 13.sp) }
             if (!isNew) com.example.psbill.ui.FeedbackRating(base, headers, partnerId, customerId = customer!!.str("id"))
-            Field("Phone", phone, { phone = it }, enabled = isNew, keyboard = KeyboardType.Phone)
+            Field(if (hadNoPhone) "Phone (optional)" else "Phone", phone, { phone = it }, enabled = hadNoPhone, keyboard = KeyboardType.Phone)
             Field("First name", fields["first_name"].orEmpty(), { fields["first_name"] = it }, caps = KeyboardCapitalization.Words)
             Field("Last name", fields["last_name"].orEmpty(), { fields["last_name"] = it }, caps = KeyboardCapitalization.Words)
             Field("Nickname", fields["nickname"].orEmpty(), { fields["nickname"] = it }, caps = KeyboardCapitalization.Words)
@@ -377,7 +384,8 @@ private fun CustomerEditor(
                 "Location / directions", fields["location_text"].orEmpty(), { fields["location_text"] = it },
                 singleLine = false, caps = KeyboardCapitalization.Sentences,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val useLocation = com.example.psbill.core.AppFeatures.now.location
+            if (useLocation) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { Field("Latitude", lat, { lat = it }, keyboard = KeyboardType.Decimal) }
                 Box(Modifier.weight(1f)) { Field("Longitude", lng, { lng = it }, keyboard = KeyboardType.Decimal) }
             }
@@ -397,7 +405,7 @@ private fun CustomerEditor(
                 Spacer(Modifier.width(6.dp))
                 Text("I am at their house: use my location")
             }
-            if (lat.isNotBlank() && lng.isNotBlank()) {
+            if (useLocation && lat.isNotBlank() && lng.isNotBlank()) {
                 TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng"))) } }) {
                     Text("Open the pin in Maps")
                 }

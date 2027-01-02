@@ -48,7 +48,8 @@ object AppUpdater {
 
     // both builds of one commit share the version code: the file name carries the variant
     private fun file(context: Context, hint: JSONObject) =
-        File(File(context.cacheDir, "updates").apply { mkdirs() }, "update-${hint.optLong("version_code")}-${hint.optString("variant")}.apk")
+        File(File(context.cacheDir, "updates").apply { mkdirs() }, "update-${hint.optLong("version_code")}-${hint.optString("variant")}" +
+            hint.optJSONArray("limits")?.let { a -> (0 until a.length()).joinToString("") { "-" + a.optString(it) } }.orEmpty() + ".apk")
 
     /** A newer build, or the same build of the other variant (an owner moved off the attendant app
      *  - with its SMS / call log / location permissions - or the business phone back onto it). */
@@ -56,8 +57,13 @@ object AppUpdater {
         val code = hint.optLong("version_code")
         val installed = DeviceAgent.installedVersionCode(context)
         val variant = hint.optString("variant")
-        return code > installed || (code == installed && variant.isNotBlank() && variant != AppVariant.name)
+        return code > installed || (code == installed && variant.isNotBlank() && variant != AppVariant.name) ||
+            (code == installed && otherLimits(hint.optJSONArray("limits"), CompiledModules.limits))
     }
+
+    /** The same code built again after the owner switched SMS / contacts / location on or off. */
+    internal fun otherLimits(offered: org.json.JSONArray?, mine: Set<String>): Boolean =
+        offered != null && (0 until offered.length()).map { offered.optString(it) }.toSet() != mine
 
     /** Load the remembered offer (call at app start). Drops it once this build is installed. */
     fun restore(context: Context) {
@@ -84,7 +90,7 @@ object AppUpdater {
         val app = context.applicationContext
         io.execute {
             try {
-                val modules = runCatching { CompiledModules.keys.joinToString(",") }.getOrDefault("")
+                val modules = runCatching { (CompiledModules.keys + CompiledModules.limits).joinToString(",") }.getOrDefault("")
                 val url = "https://${DeviceIdentity.server(app)}/api/v1/mobile/app-update?app=ajiriwa" +
                     "&version_code=${DeviceAgent.installedVersionCode(app)}" +
                     "&modules=" + java.net.URLEncoder.encode(modules, "UTF-8") +
